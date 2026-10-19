@@ -1,7 +1,7 @@
 import type {PgBossConfig, WorkerHandler} from "@shared/pg-boss-manager";
 import pgBossManager, {SqlExecutor} from '@shared/pg-boss-manager';
 import logger from "@shared/logger";
-import {extractTrackId, type MessageLogger} from "@shared/elastic";
+import {extractTrackId, type MessageLogger} from "@shared/message-logger";
 import sleep from "../../utils/sleep";
 import {KafkaConfig} from "@shared/kafka-manager";
 
