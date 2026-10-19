@@ -2,7 +2,7 @@ import {RawData} from "ws";
 import * as streamingProto from "../../../contracts/proto/streaming";
 
 import logger from "@shared/logger";
-import {extractTrackId, type MessageLogger} from "@shared/message-logger";
+import {extractTrackId, type MessageLogger} from "@shared/persistent-logger";
 import WebsocketClientHandlerInterface from "../interfaces/websocket-client-handler.interface";
 import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
 import BattleUpdtedUseCaseInterface from "./battle-updted-use-case-interface";

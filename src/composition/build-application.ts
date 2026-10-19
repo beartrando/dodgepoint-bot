@@ -33,7 +33,7 @@ import FetchProfileUseCase from "../application/use-cases/profile/fetch-profile"
 import ConnectToBattleUseCase from "../application/use-cases/battle/connect-to-battle";
 import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers/connecting-battle-request";
 import RefreshTokensUseCase from "../application/use-cases/auth/refresh-tokens";
-import {ElasticService, MessageLogger} from "@shared/message-logger";
+import {ElasticService, MessageLogger} from "@shared/persistent-logger";
 import elasticConfig from "../infrastructure/elastic/elastic.config";
 import messagesConfig from "../infrastructure/elastic/elastic-messages.config";
 

@@ -1,6 +1,6 @@
 import http from "node:http";
 import logger from "@shared/logger";
-import type {MessageLogger} from "@shared/message-logger";
+import type {MessageLogger} from "@shared/persistent-logger";
 import RequestOptionsInterface from "./interfaces/request-options.interface";
 
 export class HttpClient {
