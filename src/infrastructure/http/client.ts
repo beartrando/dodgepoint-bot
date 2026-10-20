@@ -35,8 +35,6 @@ export class HttpClient {
         method: string = "GET",
         requestOptions?: RequestOptionsInterface,
     ): Promise<any> {
-        const channel = `${method} /${uri}`;
-
         return new Promise((resolve, reject) => {
             const headers: Record<string, string | number> = {
                 "Content-Type": "application/json",
@@ -66,7 +64,6 @@ export class HttpClient {
                         resolve(response);
                     } catch (err) {
                         logger.error(body);
-                        void this.messageLogger?.logIn('http', channel, {error: body});
                         reject(err);
                     }
                 });
