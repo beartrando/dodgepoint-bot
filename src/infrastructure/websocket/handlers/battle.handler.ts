@@ -6,7 +6,7 @@ import {extractTrackId, type MessageLogger} from "@shared/persistent-logger";
 import WebsocketClientHandlerInterface from "../interfaces/websocket-client-handler.interface";
 import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
 import BattleUpdtedUseCaseInterface from "./battle-updted-use-case-interface";
-import {BATTLE_WS_ROUTE} from "../websocket.constants";
+import {WS_BATTLE_HANDLER} from "../../persistent-logger/stream-constants";
 
 export class BattleHandler implements WebsocketClientHandlerInterface {
     constructor(
@@ -25,9 +25,8 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
             }
 
             void this.messageLogger?.logIn(
-                'websocket',
-                BATTLE_WS_ROUTE,
-                message,
+                WS_BATTLE_HANDLER,
+                message.battle,
                 extractTrackId(message),
             );
 

@@ -8,12 +8,16 @@ import BattleDomain from "../../../domain/battle/battle.domain";
 import BattleMoveProtoMapper from "../../../infrastructure/grpc/mappers/battle-move.proto.mapper";
 import BattleStatusEnum from "../../../domain/battle/enums/battle-status.enum";
 import BattleStatus from "../../../domain/battle/value-objects/battle-status.vo";
+import type {MessageLogger} from "@shared/persistent-logger";
+import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/stream-constants";
+import {extractTrackId} from "@shared/persistent-logger";
 
 export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
     constructor(
         private readonly profileService: ProfileService,
         private readonly jobService: JobService,
         private readonly websocketSendEventTopic: string,
+        private readonly messageLogger?: MessageLogger,
     ) {
     }
 
@@ -44,6 +48,11 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
             const req = streamingProto.BattleRequest.create({
                 move: BattleMoveProtoMapper.toProto(battleMove)
             });
+
+            void this.messageLogger?.logIn(
+                WS_BATTLE_HANDLER,
+                req,
+            );
 
             this.jobService.enqueue(this.websocketSendEventTopic, req);
             logger.log('message moved to pgBoss')

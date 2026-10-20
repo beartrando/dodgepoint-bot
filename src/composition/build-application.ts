@@ -34,8 +34,8 @@ import ConnectToBattleUseCase from "../application/use-cases/battle/connect-to-b
 import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers/connecting-battle-request";
 import RefreshTokensUseCase from "../application/use-cases/auth/refresh-tokens";
 import {ElasticService, MessageLogger} from "@shared/persistent-logger";
-import elasticConfig from "../infrastructure/elastic/elastic.config";
-import messagesConfig from "../infrastructure/elastic/elastic-messages.config";
+import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
+import persistentLoggerMessagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
 
 
 function buildApplication() {
@@ -43,12 +43,11 @@ function buildApplication() {
     // Elasticsearch: транспортные сообщения (in/out)
     const elasticService = new ElasticService(elasticConfig);
 
-    const messageLogger = new MessageLogger(elasticService, messagesConfig);
+    const messageLogger = new MessageLogger(elasticService, persistentLoggerMessagesConfig);
 
     const httpService = new HttpClient(
         httpClientConfig.host,
         httpClientConfig.port,
-        messageLogger,
     );
 
     const deviceId = new DeviceDeviceId(domainBattleConfig.deviceId);
@@ -63,13 +62,10 @@ function buildApplication() {
         jobConfig,
         messageConfig,
         messageProducersConfig,
-        messageLogger,
     );
 
     const messageService = new MessageService(
         messageConfig,
-        messageConsumersConfig,
-        messageLogger,
     );
 
     const battleMoveUseCase = new BattleUpdatedUseCase(profileService, jobService, jobConsumersConfig.websocketSendEvent);
@@ -80,7 +76,6 @@ function buildApplication() {
         profileService,
         websocketClientConfig,
         battleHandler,
-        messageLogger,
     );
 
     const websocketClientService = new WebsocketClientService(websocketClient);
