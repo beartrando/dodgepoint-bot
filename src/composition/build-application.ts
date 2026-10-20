@@ -68,7 +68,12 @@ function buildApplication() {
         messageConfig,
     );
 
-    const battleMoveUseCase = new BattleUpdatedUseCase(profileService, jobService, jobConsumersConfig.websocketSendEvent);
+    const battleMoveUseCase = new BattleUpdatedUseCase(
+        profileService,
+        jobService,
+        jobConsumersConfig.websocketSendEvent,
+        messageLogger,
+    );
     const battleHandler = new BattleHandler(battleMoveUseCase, messageLogger);
 
     const websocketClient = new WebsocketClient(
@@ -80,7 +85,11 @@ function buildApplication() {
 
     const websocketClientService = new WebsocketClientService(websocketClient);
 
-    const connectToBattleUseCase = new ConnectToBattleUseCase(jobService, jobConsumersConfig.websocketSendEvent);
+    const connectToBattleUseCase = new ConnectToBattleUseCase(
+        jobService,
+        jobConsumersConfig.websocketSendEvent,
+        messageLogger,
+    );
     const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(connectToBattleUseCase);
 
     const sendToStreamConsumer = new SendToStreamConsumer(websocketClientService);
