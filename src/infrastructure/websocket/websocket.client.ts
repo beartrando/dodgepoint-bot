@@ -5,6 +5,7 @@ import WebsocketClientConfig from "./types/websocket-client-config";
 import WebsocketClientHandlerInterface from "./interfaces/websocket-client-handler.interface";
 import AuthService from "../auth/service";
 import ProfileService from "../profile/service";
+import {BATTLE_WS_ROUTE} from "./websocket.constants";
 
 class WebsocketClient {
     private ws: WebSocket | null = null;
@@ -45,7 +46,7 @@ class WebsocketClient {
         const profileEntity = await this.profileService.fetchProfile();
         const profileId = profileEntity.id;
 
-        const url = `ws://${this.websocketClientConfig.sererUrl}/battle?token=${accessToken.value}&profileId=${profileId.value}`;
+        const url = `ws://${this.websocketClientConfig.sererUrl}${BATTLE_WS_ROUTE}?token=${accessToken.value}&profileId=${profileId.value}`;
 
         return new Promise((resolve, reject) => {
             this.ws = new WebSocket(url);
