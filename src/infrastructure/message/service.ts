@@ -1,6 +1,5 @@
 import {createConsumer, createProducer, KafkaConfig, KafkaProducer} from "@shared/kafka-manager";
 import logger from "@shared/logger";
-import {extractTrackId, type MessageLogger} from "@shared/persistent-logger";
 import sleep from "../../utils/sleep";
 import MessageConsumerHandlerInterface from "./interfaces/message-consumer-handler.interface";
 import MessageConsumerInterface from "./interfaces/message-consumer.interface";
@@ -12,8 +11,6 @@ export class MessageService {
 
     constructor(
         private readonly config: KafkaConfig,
-        private readonly consumersConfig: Record<string, string>,
-        private readonly messageLogger?: MessageLogger,
     ) {
     }
 
@@ -62,19 +59,7 @@ export class MessageService {
                     ...this.config,
                     groupId: `${this.config.groupId}-${consumer.topic}`,
                 },
-                {
-                    topic: consumer.topic,
-                    handler: async (topic, partition, message) => {
-                        void this.messageLogger?.logIn(
-                            'kafka',
-                            topic,
-                            message,
-                            extractTrackId(message),
-                        );
-
-                        await consumer.handler(topic, partition, message);
-                    },
-                },
+                consumer,
             );
         }
     }
