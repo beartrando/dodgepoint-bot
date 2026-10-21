@@ -2,7 +2,7 @@ import {RawData} from "ws";
 import * as streamingProto from "../../../contracts/proto/streaming";
 
 import logger from "@shared/logger";
-import {extractTrackId, type MessageLogger} from "@shared/persistent-logger";
+import {createSpan, extractSpanContext, extractTrackId, runWithSpan, type MessageLogger} from "@shared/persistent-logger";
 import WebsocketClientHandlerInterface from "../interfaces/websocket-client-handler.interface";
 import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
 import BattleUpdtedUseCaseInterface from "./battle-updted-use-case-interface";
@@ -16,9 +16,11 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
     }
 
     async handle(data: RawData): Promise<void> {
+        const buffer = new Uint8Array(data as ArrayBuffer);
+        const message = streamingProto.BattleResponse.decode(buffer);
+        const span = createSpan(extractSpanContext(message));
+        return runWithSpan(span, async () => {
         try {
-            const buffer = new Uint8Array(data as ArrayBuffer);
-            const message = streamingProto.BattleResponse.decode(buffer);
             // logger.log("📩 Got response:", message);
             if (!message.battle) {
                 return;
@@ -35,6 +37,7 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
         } catch (err) {
             logger.error("❌ Failed to parse message:", err);
         }
+        });
 
     }
 }

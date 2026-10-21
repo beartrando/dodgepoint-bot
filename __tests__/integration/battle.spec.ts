@@ -63,6 +63,24 @@ class BattleMoveUseCase implements BattleUpdtedUseCaseInterface {
             await new Promise(resolve => setTimeout(resolve, interval));
         }
     }
+
+    async waitForStatus(
+        expectedStatus: string,
+        timeout = 10000,
+        interval = 100,
+    ): Promise<void> {
+        const startedAt = Date.now();
+
+        while (!this._battle || this._battle.status.value !== expectedStatus) {
+            if (Date.now() - startedAt >= timeout) {
+                throw new Error(
+                    `Timeout waiting for status ${expectedStatus}. Current status: ${this._battle?.status?.value}`,
+                );
+            }
+
+            await new Promise(resolve => setTimeout(resolve, interval));
+        }
+    }
 }
 
 
@@ -195,6 +213,8 @@ describe("Gateway Service", () => {
 
         await websocketService1.send(req);
         await battleMoveUseCase.waitForCounter(17);
+        await battleMoveUseCase.waitForCounter(19);
+        await battleMoveUseCase.waitForStatus(BattleStatusEnum.Finished);
 
         // console.log(battleMoveUseCase.battle);
 
