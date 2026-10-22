@@ -8,7 +8,7 @@ import BattleDomain from "../../../domain/battle/battle.domain";
 import BattleMoveProtoMapper from "../../../infrastructure/grpc/mappers/battle-move.proto.mapper";
 import BattleStatusEnum from "../../../domain/battle/enums/battle-status.enum";
 import BattleStatus from "../../../domain/battle/value-objects/battle-status.vo";
-import {getCurrentSpan, type MessageLogger} from "@shared/persistent-logger";
+import {type MessageLogger} from "@shared/persistent-logger";
 import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/stream-constants";
 import {extractTrackId} from "@shared/persistent-logger";
 
@@ -29,11 +29,6 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
             const req = streamingProto.BattleRequest.create({
                 start: {battleId: battle.id.value}
             });
-            const currentSpan = getCurrentSpan();
-            if (currentSpan) {
-                req.spanId = currentSpan.spanId;
-                req.parentSpanId = currentSpan.parentSpanId ?? '';
-            }
             // logger.log('message moved to start')
 
             this.jobService.enqueue(this.websocketSendEventTopic, req);
@@ -53,11 +48,6 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
             const req = streamingProto.BattleRequest.create({
                 move: BattleMoveProtoMapper.toProto(battleMove)
             });
-            const currentSpan2 = getCurrentSpan();
-            if (currentSpan2) {
-                req.spanId = currentSpan2.spanId;
-                req.parentSpanId = currentSpan2.parentSpanId ?? '';
-            }
 
             void this.messageLogger?.logIn(
                 WS_BATTLE_HANDLER,
