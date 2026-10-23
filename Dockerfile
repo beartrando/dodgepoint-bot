@@ -28,7 +28,7 @@ RUN apt-get update \
         wget \
     && rm -rf /var/lib/apt/lists/*
 
-RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
+RUN corepack enable && corepack prepare pnpm@11.28.4 --activate
 
 
 # ---------- DEPS ----------
@@ -49,6 +49,7 @@ RUN pnpm --filter @shared/errors proto:generate
 RUN pnpm --filter @shared/errors build
 RUN pnpm --filter @shared/kafka-manager build
 RUN pnpm --filter @shared/persistent-logger build
+RUN pnpm --filter @shared/otel build
 RUN pnpm --filter @shared/pg-boss-manager build
 
 RUN pnpm --filter bot prisma:generate

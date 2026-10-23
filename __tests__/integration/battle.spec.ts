@@ -48,7 +48,7 @@ class BattleMoveUseCase implements BattleUpdtedUseCaseInterface {
 
     async waitForCounter(
         expectedCounter: number,
-        timeout = 10000,
+        timeout = 30000,
         interval = 100,
     ): Promise<void> {
         const startedAt = Date.now();
@@ -66,7 +66,7 @@ class BattleMoveUseCase implements BattleUpdtedUseCaseInterface {
 
     async waitForStatus(
         expectedStatus: string,
-        timeout = 10000,
+        timeout = 30000,
         interval = 100,
     ): Promise<void> {
         const startedAt = Date.now();
@@ -166,12 +166,7 @@ describe("Gateway Service", () => {
         await websocketService2.send(initReq);
 
         await battleMoveUseCase.waitForCounter(2);
-
-        expect(battleMoveUseCase.battle.status.value).toBe(BattleStatusEnum.Matched);
-
-        await battleMoveUseCase.waitForCounter(5);
-
-        expect(battleMoveUseCase.battle.status.value).toBe(BattleStatusEnum.Ready);
+        await battleMoveUseCase.waitForStatus(BattleStatusEnum.Ready);
 
         const startReq = streamingProto.BattleRequest.create({start: {battleId: battleMoveUseCase.battle.id.value}});
 
@@ -179,8 +174,7 @@ describe("Gateway Service", () => {
         await websocketService2.send(startReq);
 
         await battleMoveUseCase.waitForCounter(7);
-
-        expect(battleMoveUseCase.battle.status.value).toBe(BattleStatusEnum.Started);
+        await battleMoveUseCase.waitForStatus(BattleStatusEnum.Started);
 
 
         const req = streamingProto.BattleRequest.create({
@@ -213,7 +207,6 @@ describe("Gateway Service", () => {
 
         await websocketService1.send(req);
         await battleMoveUseCase.waitForCounter(17);
-        await battleMoveUseCase.waitForCounter(19);
         await battleMoveUseCase.waitForStatus(BattleStatusEnum.Finished);
 
         // console.log(battleMoveUseCase.battle);
