@@ -10,7 +10,6 @@ import BattleStatusEnum from "../../../domain/battle/enums/battle-status.enum";
 import BattleStatus from "../../../domain/battle/value-objects/battle-status.vo";
 import {type MessageLogger} from "@shared/persistent-logger";
 import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/stream-constants";
-import {extractTrackId} from "@shared/persistent-logger";
 
 export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
     constructor(

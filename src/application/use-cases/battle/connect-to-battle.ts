@@ -3,7 +3,6 @@ import JobService from "../../../infrastructure/job/service";
 import * as streamingProto from "../../../contracts/proto/streaming";
 import {type MessageLogger} from "@shared/persistent-logger";
 import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/stream-constants";
-import {extractTrackId} from "@shared/persistent-logger";
 
 export class ConnectToBattleUseCase {
     constructor(

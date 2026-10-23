@@ -2,7 +2,7 @@ import {RawData} from "ws";
 import * as streamingProto from "../../../contracts/proto/streaming";
 
 import logger from "@shared/logger";
-import {extractTrackId, type MessageLogger} from "@shared/persistent-logger";
+import {type MessageLogger} from "@shared/persistent-logger";
 import {runWithTraceparent, SpanKind, withSpan} from "@shared/otel";
 import WebsocketClientHandlerInterface from "../interfaces/websocket-client-handler.interface";
 import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
@@ -33,7 +33,6 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
                         this.messageLogger?.logIn(
                             WS_BATTLE_HANDLER,
                             message.battle,
-                            extractTrackId(message),
                         );
 
                         const battle = BattleProtoMapper.toDomain(message.battle);
