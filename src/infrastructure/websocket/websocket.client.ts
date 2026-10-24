@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import * as streamingProto from "../../contracts/proto/streaming";
 import logger from "@shared/logger";
+import {injectTraceparent, SpanKind, withSpan} from "@shared/otel";
 import WebsocketClientConfig from "./types/websocket-client-config";
 import WebsocketClientHandlerInterface from "./interfaces/websocket-client-handler.interface";
 import AuthService from "../auth/service";
@@ -93,13 +94,22 @@ class WebsocketClient {
             return;
         }
 
-        try {
-            // logger.log(message);
-            ws.send(streamingProto.BattleRequest.encode(message).finish());
-        } catch (err) {
-            logger.error("Failed to send BattleRequest", err);
-            throw err;
-        }
+        return withSpan(
+            'ws.battle.send',
+            async () => {
+                try {
+                    message.traceparent = injectTraceparent();
+                    ws.send(streamingProto.BattleRequest.encode(message).finish());
+                } catch (err) {
+                    logger.error("Failed to send BattleRequest", err);
+                    throw err;
+                }
+            },
+            {
+                kind: SpanKind.PRODUCER,
+                attributes: {'messaging.system': 'websocket'},
+            },
+        );
     };
 
     cancelReconnect(reconnectAttempts = 0) {

@@ -51,7 +51,14 @@ RUN pnpm --filter @shared/logger build
 RUN pnpm --filter @shared/grpc-client-manager build
 RUN pnpm --filter @shared/errors proto:generate
 RUN pnpm --filter @shared/errors build
+<<<<<<< HEAD
 RUN pnpm --filter @shared/otel build
+=======
+RUN pnpm --filter @shared/kafka-manager build
+RUN pnpm --filter @shared/persistent-logger build
+RUN pnpm --filter @shared/otel build
+RUN pnpm --filter @shared/pg-boss-manager build
+>>>>>>> 0b1b62b96c2561045df363fffe441ee091851550
 
 RUN pnpm --filter bot prisma:generate
 
