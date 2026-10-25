@@ -33,10 +33,17 @@ import FetchProfileUseCase from "../application/use-cases/profile/fetch-profile"
 import ConnectToBattleUseCase from "../application/use-cases/battle/connect-to-battle";
 import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers/connecting-battle-request";
 import RefreshTokensUseCase from "../application/use-cases/auth/refresh-tokens";
+import {ElasticService, MessageLogger} from "@shared/persistent-logger";
+import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
+import persistentLoggerMessagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
 
 
 function buildApplication() {
 
+    // Elasticsearch: транспортные сообщения (in/out)
+    const elasticService = new ElasticService(elasticConfig);
+
+    const messageLogger = new MessageLogger(elasticService, persistentLoggerMessagesConfig);
 
     const httpService = new HttpClient(
         httpClientConfig.host,
@@ -59,22 +66,30 @@ function buildApplication() {
 
     const messageService = new MessageService(
         messageConfig,
-        messageConsumersConfig,
     );
 
-    const battleMoveUseCase = new BattleUpdatedUseCase(profileService, jobService, jobConsumersConfig.websocketSendEvent);
-    const battleHandler = new BattleHandler(battleMoveUseCase);
+    const battleMoveUseCase = new BattleUpdatedUseCase(
+        profileService,
+        jobService,
+        jobConsumersConfig.websocketSendEvent,
+        messageLogger,
+    );
+    const battleHandler = new BattleHandler(battleMoveUseCase, messageLogger);
 
     const websocketClient = new WebsocketClient(
         authService,
         profileService,
         websocketClientConfig,
-        battleHandler
+        battleHandler,
     );
 
     const websocketClientService = new WebsocketClientService(websocketClient);
 
-    const connectToBattleUseCase = new ConnectToBattleUseCase(jobService, jobConsumersConfig.websocketSendEvent);
+    const connectToBattleUseCase = new ConnectToBattleUseCase(
+        jobService,
+        jobConsumersConfig.websocketSendEvent,
+        messageLogger,
+    );
     const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(connectToBattleUseCase);
 
     const sendToStreamConsumer = new SendToStreamConsumer(websocketClientService);
@@ -118,6 +133,7 @@ function buildApplication() {
         jobService,
         messageService,
         websocketClientService,
+        elasticService,
     );
 }
 

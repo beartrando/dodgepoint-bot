@@ -16,7 +16,9 @@ COPY tsconfig.base.json ./
 
 COPY services/bot/package*.json ./services/bot/
 COPY services/bot/jest.config.js ./services/bot/
+COPY services/bot/jest.setup.ts ./services/bot/
 COPY services/bot/tsconfig.json ./services/bot/
+COPY services/bot/jest.setup.ts ./services/bot/
 COPY services/bot/src ./services/bot/src/
 
 RUN apt-get update \
@@ -27,7 +29,7 @@ RUN apt-get update \
         wget \
     && rm -rf /var/lib/apt/lists/*
 
-RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
+RUN corepack enable && corepack prepare pnpm@11.28.4 --activate
 
 
 # ---------- DEPS ----------
@@ -39,15 +41,17 @@ RUN pnpm install --offline --frozen-lockfile --ignore-scripts
 RUN mkdir -p ./services/bot/src/contracts/proto
 RUN pnpm --filter bot proto:generate
 
+RUN pnpm --filter @shared/logger build
 RUN pnpm --filter @shared/cache-store build
 RUN pnpm --filter @shared/state-store build
 RUN pnpm --filter @shared/timer build
-RUN pnpm --filter @shared/logger build
+RUN pnpm --filter @shared/kafka-manager build
+RUN pnpm --filter @shared/persistent-logger build
+RUN pnpm --filter @shared/pg-boss-manager build
 RUN pnpm --filter @shared/grpc-client-manager build
 RUN pnpm --filter @shared/errors proto:generate
 RUN pnpm --filter @shared/errors build
-RUN pnpm --filter @shared/kafka-manager build
-RUN pnpm --filter @shared/pg-boss-manager build
+RUN pnpm --filter @shared/otel build
 
 RUN pnpm --filter bot prisma:generate
 

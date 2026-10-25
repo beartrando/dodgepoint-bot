@@ -12,7 +12,8 @@
     "migrate:deploy": "prisma migrate deploy",
     "migrate:reset": "prisma migrate reset",
     "seed": "tsx src/infrastructure/db/seeds/seed.ts",
-    "test": "jest"
+    "test": "jest",
+    "test:integration": "jest --config ./__tests__/jest.integration.config.js"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
@@ -42,12 +43,14 @@
     "@shared/pg-boss-manager": "workspace:*",
     "@shared/logger": "workspace:*",
     "@shared/errors": "workspace:*",
+    "@shared/persistent-logger": "workspace:*",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "jsonwebtoken": "^9.0.3",
     "kafkajs": "^2.2.4",
     "pg-boss": "^12.15.0",
-    "ws": "^8.21.0"
+    "ws": "^8.21.0",
+    "@shared/otel": "workspace:*"
   },
   "prisma": {
     "schema": "./src/infrastructure/db/prisma/schema.prisma"

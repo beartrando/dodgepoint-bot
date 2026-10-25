@@ -1,10 +1,12 @@
 import WebSocket from "ws";
 import * as streamingProto from "../../contracts/proto/streaming";
 import logger from "@shared/logger";
+import {injectTraceparent, SpanKind, withSpan} from "@shared/otel";
 import WebsocketClientConfig from "./types/websocket-client-config";
 import WebsocketClientHandlerInterface from "./interfaces/websocket-client-handler.interface";
 import AuthService from "../auth/service";
 import ProfileService from "../profile/service";
+import {BATTLE_WS_ROUTE} from "./websocket.constants";
 
 class WebsocketClient {
     private ws: WebSocket | null = null;
@@ -45,7 +47,7 @@ class WebsocketClient {
         const profileEntity = await this.profileService.fetchProfile();
         const profileId = profileEntity.id;
 
-        const url = `ws://${this.websocketClientConfig.sererUrl}/battle?token=${accessToken.value}&profileId=${profileId.value}`;
+        const url = `ws://${this.websocketClientConfig.sererUrl}${BATTLE_WS_ROUTE}?token=${accessToken.value}&profileId=${profileId.value}`;
 
         return new Promise((resolve, reject) => {
             this.ws = new WebSocket(url);
@@ -92,13 +94,22 @@ class WebsocketClient {
             return;
         }
 
-        try {
-            // logger.log(message);
-            ws.send(streamingProto.BattleRequest.encode(message).finish());
-        } catch (err) {
-            logger.error("Failed to send BattleRequest", err);
-            throw err;
-        }
+        return withSpan(
+            'ws.battle.send',
+            async () => {
+                try {
+                    message.traceparent = injectTraceparent();
+                    ws.send(streamingProto.BattleRequest.encode(message).finish());
+                } catch (err) {
+                    logger.error("Failed to send BattleRequest", err);
+                    throw err;
+                }
+            },
+            {
+                kind: SpanKind.PRODUCER,
+                attributes: {'messaging.system': 'websocket'},
+            },
+        );
     };
 
     cancelReconnect(reconnectAttempts = 0) {

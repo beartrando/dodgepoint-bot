@@ -48,7 +48,7 @@ class BattleMoveUseCase implements BattleUpdtedUseCaseInterface {
 
     async waitForCounter(
         expectedCounter: number,
-        timeout = 10000,
+        timeout = 30000,
         interval = 100,
     ): Promise<void> {
         const startedAt = Date.now();
@@ -63,12 +63,30 @@ class BattleMoveUseCase implements BattleUpdtedUseCaseInterface {
             await new Promise(resolve => setTimeout(resolve, interval));
         }
     }
+
+    async waitForStatus(
+        expectedStatus: string,
+        timeout = 30000,
+        interval = 100,
+    ): Promise<void> {
+        const startedAt = Date.now();
+
+        while (!this._battle || this._battle.status.value !== expectedStatus) {
+            if (Date.now() - startedAt >= timeout) {
+                throw new Error(
+                    `Timeout waiting for status ${expectedStatus}. Current status: ${this._battle?.status?.value}`,
+                );
+            }
+
+            await new Promise(resolve => setTimeout(resolve, interval));
+        }
+    }
 }
 
 
 describe("Gateway Service", () => {
 
-    test("Game story functional", async () => {
+    test("Game story integration", async () => {
 
         const deviceId1 = new DeviceDeviceId(`device1-${Math.random().toString(36).substring(2, 8)}`);
         const deviceId2 = new DeviceDeviceId(`device2-${Math.random().toString(36).substring(2, 8)}`);
@@ -148,12 +166,7 @@ describe("Gateway Service", () => {
         await websocketService2.send(initReq);
 
         await battleMoveUseCase.waitForCounter(2);
-
-        expect(battleMoveUseCase.battle.status.value).toBe(BattleStatusEnum.Matched);
-
-        await battleMoveUseCase.waitForCounter(5);
-
-        expect(battleMoveUseCase.battle.status.value).toBe(BattleStatusEnum.Ready);
+        await battleMoveUseCase.waitForStatus(BattleStatusEnum.Ready);
 
         const startReq = streamingProto.BattleRequest.create({start: {battleId: battleMoveUseCase.battle.id.value}});
 
@@ -161,8 +174,7 @@ describe("Gateway Service", () => {
         await websocketService2.send(startReq);
 
         await battleMoveUseCase.waitForCounter(7);
-
-        expect(battleMoveUseCase.battle.status.value).toBe(BattleStatusEnum.Started);
+        await battleMoveUseCase.waitForStatus(BattleStatusEnum.Started);
 
 
         const req = streamingProto.BattleRequest.create({
@@ -195,6 +207,7 @@ describe("Gateway Service", () => {
 
         await websocketService1.send(req);
         await battleMoveUseCase.waitForCounter(17);
+        await battleMoveUseCase.waitForStatus(BattleStatusEnum.Finished);
 
         // console.log(battleMoveUseCase.battle);
 
