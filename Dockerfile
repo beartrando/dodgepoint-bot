@@ -14,12 +14,12 @@ COPY package.json ./
 COPY pnpm-workspace.yaml ./
 COPY tsconfig.base.json ./
 
-COPY services/bot/package*.json ./services/bot/
-COPY services/bot/jest.config.js ./services/bot/
-COPY services/bot/jest.setup.ts ./services/bot/
-COPY services/bot/tsconfig.json ./services/bot/
-COPY services/bot/jest.setup.ts ./services/bot/
-COPY services/bot/src ./services/bot/src/
+COPY services/server/bot/package*.json ./services/server/bot/
+COPY services/server/bot/jest.config.js ./services/server/bot/
+COPY services/server/bot/jest.setup.ts ./services/server/bot/
+COPY services/server/bot/tsconfig.json ./services/server/bot/
+COPY services/server/bot/jest.setup.ts ./services/server/bot/
+COPY services/server/bot/src ./services/server/bot/src/
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -38,7 +38,7 @@ FROM base AS deps
 RUN pnpm fetch
 RUN pnpm install --offline --frozen-lockfile --ignore-scripts
 
-RUN mkdir -p ./services/bot/src/contracts/proto
+RUN mkdir -p ./services/server/bot/src/contracts/proto
 RUN pnpm --filter bot proto:generate
 
 RUN pnpm --filter @shared/logger build
@@ -58,7 +58,7 @@ RUN pnpm --filter bot prisma:generate
 # ---------- DEV ----------
 FROM deps AS dev
 
-COPY services/bot/tsconfig.test.json ./services/bot/
+COPY services/server/bot/tsconfig.test.json ./services/server/bot/
 
 ENV NODE_ENV=development
 
@@ -128,6 +128,6 @@ RUN printf "%s\n" "$VERSION" > VERSION
 
 LABEL org.opencontainers.image.version="$VERSION"
 
-WORKDIR /usr/src/app/services/bot
+WORKDIR /usr/src/app/services/server/bot
 
 CMD ["pnpm", "--filter", "bot", "migrate:deploy"]

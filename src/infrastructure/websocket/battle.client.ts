@@ -5,7 +5,7 @@
 // import * as authProto from "../grpc/generated/auth";
 // import * as profileProto from "../grpc/generated/profile";
 // import logger from "@shared/logger";
-// import * as battleService from "../services/battle.service";
+// import * as battleService from "../services/server/battle.service";
 //
 // class BattleClient {
 //     private auth: authProto.AuthObject | null = null;
