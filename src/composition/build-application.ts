@@ -33,6 +33,12 @@ import FetchProfileUseCase from "../application/use-cases/profile/fetch-profile"
 import ConnectToBattleUseCase from "../application/use-cases/battle/connect-to-battle";
 import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers/connecting-battle-request";
 import RefreshTokensUseCase from "../application/use-cases/auth/refresh-tokens";
+import BotBattlesRegistry from "../application/battle/bot-battles.registry";
+import BotPilot from "../domain/battle/services/bot-pilot";
+import {mathRandomSource} from "../domain/battle/services/random-source";
+import botPilotConfig from "../domain/battle/config/config";
+import BattlePilotStepUseCase from "../application/use-cases/battle/battle-pilot-step";
+import PilotTicker from "../infrastructure/battle/pilot-ticker";
 import {ElasticService, MessageLogger} from "@shared/persistent-logger";
 import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
 import persistentLoggerMessagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
@@ -68,13 +74,17 @@ function buildApplication() {
         messageConfig,
     );
 
-    const battleMoveUseCase = new BattleUpdatedUseCase(
+    const botBattlesRegistry = new BotBattlesRegistry();
+    const botPilot = new BotPilot(mathRandomSource, botPilotConfig);
+
+    const battleUpdatedUseCase = new BattleUpdatedUseCase(
         profileService,
         jobService,
         jobConsumersConfig.websocketSendEvent,
-        messageLogger,
+        botBattlesRegistry,
+        botPilot,
     );
-    const battleHandler = new BattleHandler(battleMoveUseCase, messageLogger);
+    const battleHandler = new BattleHandler(battleUpdatedUseCase, messageLogger);
 
     const websocketClient = new WebsocketClient(
         authService,
@@ -84,6 +94,12 @@ function buildApplication() {
     );
 
     const websocketClientService = new WebsocketClientService(websocketClient);
+
+    // Цикл управления: намерения раз в botPilotConfig.intentInterval
+    const pilotTicker = new PilotTicker(
+        new BattlePilotStepUseCase(profileService, websocketClientService, botBattlesRegistry, botPilot),
+        botPilotConfig.intentInterval,
+    );
 
     const connectToBattleUseCase = new ConnectToBattleUseCase(
         jobService,
@@ -134,6 +150,7 @@ function buildApplication() {
         messageService,
         websocketClientService,
         elasticService,
+        pilotTicker,
     );
 }
 

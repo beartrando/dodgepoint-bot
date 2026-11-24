@@ -23,7 +23,8 @@ export class ProfileService {
         if (!profile) {
             throw new Error("Profile does not exists");
         }
-        // logger.log(profile);
+        this.profile = profile;
+
         return profile;
     }
 }

@@ -1,66 +1,57 @@
 import * as streamingProto from "../../../contracts/proto/streaming";
-import logger from "@shared/logger";
 import JobService from "../../../infrastructure/job/service";
 import ProfileService from "../../../infrastructure/profile/service";
 import BattleUpdtedUseCaseInterface from "../../../infrastructure/websocket/handlers/battle-updted-use-case-interface";
-import battleEntity from "../../../domain/battle/battle.entity";
-import BattleDomain from "../../../domain/battle/battle.domain";
-import BattleMoveProtoMapper from "../../../infrastructure/grpc/mappers/battle-move.proto.mapper";
+import BattleEntity from "../../../domain/battle/battle.entity";
 import BattleStatusEnum from "../../../domain/battle/enums/battle-status.enum";
-import BattleStatus from "../../../domain/battle/value-objects/battle-status.vo";
-import {type MessageLogger} from "@shared/persistent-logger";
-import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/stream-constants";
+import BotBattlesRegistry from "../../battle/bot-battles.registry";
+import BotPilot from "../../../domain/battle/services/bot-pilot";
 
+/**
+ * Снимок битвы от сервера:
+ *  - READY — бот один раз подтверждает старт;
+ *  - STARTED — снимок запоминается, по нему пилот выбирает намерения;
+ *  - FINISHED / CANCELLED — битва забывается.
+ */
 export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
     constructor(
         private readonly profileService: ProfileService,
         private readonly jobService: JobService,
         private readonly websocketSendEventTopic: string,
-        private readonly messageLogger?: MessageLogger,
+        private readonly registry: BotBattlesRegistry,
+        private readonly pilot: BotPilot,
     ) {
     }
 
-    async execute(battle: battleEntity): Promise<void> {
-
+    async execute(battle: BattleEntity): Promise<void> {
         const profile = await this.profileService.fetchProfile();
 
-        if (battle.status.equals(BattleStatus.create(BattleStatusEnum.Ready))) {
-            const req = streamingProto.BattleRequest.create({
-                start: {battleId: battle.id.value}
-            });
-            // logger.log('message moved to start')
+        if (!battle.includes(profile.id)) {
+            return;
+        }
 
-            this.jobService.enqueue(this.websocketSendEventTopic, req);
+        if (battle.isTerminal()) {
+            this.registry.remove(battle.id.value);
+            this.pilot.forget(battle.id.value);
+            return;
+        }
+
+        if (battle.is(BattleStatusEnum.Ready)) {
+            if (this.registry.markStartRequested(battle.id.value)) {
+                const request = streamingProto.BattleRequest.create({
+                    start: {battleId: battle.id.value},
+                });
+
+                await this.jobService.enqueue(this.websocketSendEventTopic, request);
+            }
 
             return;
         }
 
-        const battleDomain = BattleDomain.of(battle);
-
-
-        if (!await battleDomain.isMyTurn(profile.id)) {
-            return;
-        }
-
-        try {
-            const battleMove = battleDomain.resolveMove(profile.id);
-            const req = streamingProto.BattleRequest.create({
-                move: BattleMoveProtoMapper.toProto(battleMove)
-            });
-
-            void this.messageLogger?.logIn(
-                WS_BATTLE_HANDLER,
-                req,
-            );
-
-            this.jobService.enqueue(this.websocketSendEventTopic, req);
-            logger.log('message moved to pgBoss')
-
-        } catch (err) {
-            logger.info(err)
+        if (battle.is(BattleStatusEnum.Started)) {
+            this.registry.update(battle);
         }
     }
-
 }
 
 export default BattleUpdatedUseCase;

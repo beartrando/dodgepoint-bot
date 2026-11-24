@@ -1,0 +1,102 @@
+import BattleEntity from "../battle.entity";
+import BattleIntent from "../value-objects/battle-intent.vo";
+import ProfileId from "../../profile/value-objects/profile-id.vo";
+import ParticipantStateEnum from "../enums/participant-state.enum";
+import Vec2 from "../../common/value-objects/vec2.vo";
+import RandomSource from "./random-source";
+import {BotPilotConfig} from "../config/config";
+
+type PilotState = {
+    heading: Vec2;
+    aimX: number;
+    nextTurnAt: number;
+};
+
+/**
+ * Простое поведение бота: случайное направление движения, которое меняется
+ * раз в turnIntervalMin–turnIntervalMax секунд; у стены — разворот к центру арены.
+ * Стреляет сервер автоогнём; бот иногда добавляет дополнительный выстрел.
+ */
+export class BotPilot {
+    private readonly states = new Map<string, PilotState>();
+
+    constructor(
+        private readonly random: RandomSource,
+        private readonly config: BotPilotConfig,
+    ) {
+    }
+
+    /** Намерение для участника me в битве; null — действовать не нужно. */
+    decide(battle: BattleEntity, me: ProfileId, now: Date): BattleIntent | null {
+        const self = battle.participant(me);
+
+        if (!self || self.state !== ParticipantStateEnum.Active) {
+            return null;
+        }
+
+        const state = this.state(battle.id.value, now);
+
+        if (now.getTime() >= state.nextTurnAt) {
+            state.heading = this.randomDirection();
+            state.aimX = (this.random.next() * 2 - 1) * this.config.aimMax;
+            state.nextTurnAt = now.getTime() + this.turnInterval();
+        }
+
+        const heading = this.avoidWalls(battle, self.position, state.heading);
+
+        state.heading = heading;
+
+        return BattleIntent.create(heading, state.aimX, this.random.next() < this.config.fireChance);
+    }
+
+    forget(battleId: string): void {
+        this.states.delete(battleId);
+    }
+
+    private state(battleId: string, now: Date): PilotState {
+        let state = this.states.get(battleId);
+
+        if (!state) {
+            state = {heading: this.randomDirection(), aimX: 0, nextTurnAt: now.getTime() + this.turnInterval()};
+            this.states.set(battleId, state);
+        }
+
+        return state;
+    }
+
+    /** У стены направление разворачивается к центру арены. */
+    private avoidWalls(battle: BattleEntity, position: Vec2, heading: Vec2): Vec2 {
+        const margin = this.config.wallMargin;
+
+        if (!battle.mapWidth || !battle.mapHeight) {
+            return heading;
+        }
+
+        const nearWall = position.x < margin
+            || position.y < margin
+            || position.x > battle.mapWidth - margin
+            || position.y > battle.mapHeight - margin;
+
+        if (!nearWall) {
+            return heading;
+        }
+
+        const toCenter = new Vec2(battle.mapWidth / 2, battle.mapHeight / 2).sub(position).normalize();
+
+        return toCenter.isZero() ? heading : toCenter;
+    }
+
+    private randomDirection(): Vec2 {
+        const angle = this.random.next() * Math.PI * 2;
+
+        return new Vec2(Math.cos(angle), Math.sin(angle));
+    }
+
+    private turnInterval(): number {
+        const {turnIntervalMin, turnIntervalMax} = this.config;
+
+        return (turnIntervalMin + this.random.next() * Math.max(0, turnIntervalMax - turnIntervalMin)) * 1000;
+    }
+}
+
+export default BotPilot;

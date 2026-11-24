@@ -1,53 +1,66 @@
-import BattleBoard from "./value-objects/battle-board.vo";
-import BattlePlayerIds from "./value-objects/battle-player-ids.vo";
 import BattleStatus from "./value-objects/battle-status.vo";
 import BattleStatusEnum from "./enums/battle-status.enum";
-import BattleMove from "./value-objects/battle-move.vo";
 import BattleId from "./value-objects/battle-id.vo";
 import ProfileId from "../profile/value-objects/profile-id.vo";
-import BattleTurnRule from "./rules/battle-turn.rule";
-import BattleNextMoveResolver from "./resolver/battle-next-move.resolver";
+import ParticipantStateEnum from "./enums/participant-state.enum";
+import Vec2 from "../common/value-objects/vec2.vo";
 
-const battleTurnRule = new BattleTurnRule();
-const battleNextMoveResolver = new BattleNextMoveResolver();
+/** Участник битвы глазами бота: только то, что нужно для решения. */
+export type BattleParticipantView = {
+    id: ProfileId;
+    state: ParticipantStateEnum;
+    position: Vec2;
+};
 
 export type BattleEntityProps = {
     id: BattleId;
-    playerIds: BattlePlayerIds;
-    board?: BattleBoard;
     status?: BattleStatus;
-    winnerId?: ProfileId | null;
-    lastMoveAt?: Date | null;
+    playerIds?: ProfileId[];
+    mapWidth?: number;
+    mapHeight?: number;
+    participants?: BattleParticipantView[];
 };
 
+/**
+ * Снимок битвы, полученный от сервера. Бот ничего не рассчитывает
+ * в мире — он только выбирает намерение по снимку.
+ */
 export class BattleEntity {
     constructor(
         readonly id: BattleId,
-        readonly playerIds: BattlePlayerIds,
-        readonly board: BattleBoard,
         readonly status: BattleStatus,
-        readonly winnerId: ProfileId | null,
-        readonly lastMoveAt: Date | null,
+        readonly playerIds: ProfileId[],
+        readonly mapWidth: number,
+        readonly mapHeight: number,
+        readonly participants: BattleParticipantView[],
     ) {
     }
 
     static create(props: BattleEntityProps): BattleEntity {
         return new BattleEntity(
             props.id,
-            props.playerIds,
-            props.board ?? BattleBoard.empty(),
             props.status ?? new BattleStatus(BattleStatusEnum.Created),
-            props.winnerId ?? null,
-            props.lastMoveAt ?? null,
+            props.playerIds ?? [],
+            props.mapWidth ?? 0,
+            props.mapHeight ?? 0,
+            props.participants ?? [],
         );
     }
 
-    calculateTurn(): ProfileId {
-        return battleTurnRule.calculate(this);
+    is(status: BattleStatusEnum): boolean {
+        return this.status.value === status;
     }
 
-    calculateNextMove(): BattleMove {
-        return battleNextMoveResolver.resolve(this);
+    isTerminal(): boolean {
+        return this.is(BattleStatusEnum.Finished) || this.is(BattleStatusEnum.Cancelled);
+    }
+
+    includes(profileId: ProfileId): boolean {
+        return this.playerIds.some(id => id.equals(profileId));
+    }
+
+    participant(profileId: ProfileId): BattleParticipantView | null {
+        return this.participants.find(p => p.id.equals(profileId)) ?? null;
     }
 }
 

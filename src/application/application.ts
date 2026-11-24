@@ -5,6 +5,7 @@ import JobService from "../infrastructure/job/service";
 import MessageService from "../infrastructure/message/service";
 import WebsocketClientService from "../infrastructure/websocket/client.service";
 import AuthService from "../infrastructure/auth/service";
+import PilotTicker from "../infrastructure/battle/pilot-ticker";
 
 export class Application {
     constructor(
@@ -14,6 +15,7 @@ export class Application {
         private readonly messageService: MessageService,
         private readonly websocketClientService: WebsocketClientService,
         private readonly elasticService: ElasticService,
+        private readonly pilotTicker: PilotTicker,
     ) {
     }
 
@@ -36,6 +38,7 @@ export class Application {
             await this.jobService.start();
             await this.grpcService.start();
             await this.websocketClientService.start();
+            this.pilotTicker.start();
 
             if (!await this.elasticService.check()) {
                 logger.warn(
@@ -56,6 +59,7 @@ export class Application {
     }
 
     async stop() {
+        this.pilotTicker.stop();
         await this.websocketClientService.stop();
         await this.authService.stop();
         await this.grpcService.stop();

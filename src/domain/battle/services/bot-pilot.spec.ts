@@ -1,0 +1,44 @@
+import BotPilot from "./bot-pilot";
+import BattleEntity from "../battle.entity";
+import BattleId from "../value-objects/battle-id.vo";
+import BattleStatus from "../value-objects/battle-status.vo";
+import BattleStatusEnum from "../enums/battle-status.enum";
+import ParticipantStateEnum from "../enums/participant-state.enum";
+import ProfileId from "../../profile/value-objects/profile-id.vo";
+import Vec2 from "../../common/value-objects/vec2.vo";
+import botPilotConfig from "../config/config";
+
+const ME = new ProfileId("bot");
+const NOW = new Date("2026-01-01T00:00:00.000Z");
+
+const battle = (position: Vec2, state = ParticipantStateEnum.Active): BattleEntity => BattleEntity.create({
+    id: new BattleId("b1"),
+    status: new BattleStatus(BattleStatusEnum.Started),
+    playerIds: [ME],
+    mapWidth: 2000,
+    mapHeight: 2000,
+    participants: [{id: ME, state, position}],
+});
+
+describe("BotPilot", () => {
+    it("moves with a unit-length heading and aims within limits", () => {
+        const pilot = new BotPilot({next: () => 0.25}, botPilotConfig);
+        const intent = pilot.decide(battle(new Vec2(1000, 1000)), ME, NOW)!;
+
+        expect(intent.move.length()).toBeCloseTo(1);
+        expect(Math.abs(intent.aimX)).toBeLessThanOrEqual(botPilotConfig.aimMax);
+    });
+
+    it("turns toward the arena center near a wall", () => {
+        const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
+        const intent = pilot.decide(battle(new Vec2(50, 1000)), ME, NOW)!;
+
+        expect(intent.move.x).toBeGreaterThan(0.9);
+    });
+
+    it("does nothing when the bot is not active", () => {
+        const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
+
+        expect(pilot.decide(battle(new Vec2(1000, 1000), ParticipantStateEnum.Eliminated), ME, NOW)).toBeNull();
+    });
+});

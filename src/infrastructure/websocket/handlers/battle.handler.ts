@@ -1,5 +1,6 @@
 import {RawData} from "ws";
 import * as streamingProto from "../../../contracts/proto/streaming";
+import * as battleProto from "../../../contracts/proto/battle";
 
 import logger from "@shared/logger";
 import {type MessageLogger} from "@shared/persistent-logger";
@@ -30,10 +31,13 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
                             return;
                         }
 
-                        this.messageLogger?.logIn(
-                            WS_BATTLE_HANDLER,
-                            message.battle,
-                        );
+                        // Снимки идущей битвы приходят на каждом шаге симуляции — не логируются.
+                        if (message.battle.status !== battleProto.BattleStatus.STARTED) {
+                            this.messageLogger?.logIn(
+                                WS_BATTLE_HANDLER,
+                                message.battle,
+                            );
+                        }
 
                         const battle = BattleProtoMapper.toDomain(message.battle);
                         await this.battleUpdatedUseCaae.execute(battle);

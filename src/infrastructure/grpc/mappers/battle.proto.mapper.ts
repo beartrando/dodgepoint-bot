@@ -1,35 +1,36 @@
 import * as battleProto from "../../../contracts/proto/battle";
-import BattleEntity, {BattleEntityProps} from "../../../domain/battle/battle.entity";
-import BattleBoardProtoMapper from "./battle/battle-board.proto.mapper";
+import BattleEntity from "../../../domain/battle/battle.entity";
 import BattleStatusProtoMapper from "./battle/battle-status.proto.mapper";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
-import BattlePlayerIds from "../../../domain/battle/value-objects/battle-player-ids.vo";
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
-import logger from "@shared/logger";
+import ParticipantStateEnum from "../../../domain/battle/enums/participant-state.enum";
+import Vec2 from "../../../domain/common/value-objects/vec2.vo";
+
+const participantState = (state: battleProto.ParticipantState): ParticipantStateEnum => {
+    switch (state) {
+        case battleProto.ParticipantState.PARTICIPANT_ELIMINATED:
+            return ParticipantStateEnum.Eliminated;
+        case battleProto.ParticipantState.PARTICIPANT_LEFT:
+            return ParticipantStateEnum.Left;
+        default:
+            return ParticipantStateEnum.Active;
+    }
+};
 
 export class BattleProtoMapper {
-    static toProto(battle: BattleEntity): battleProto.BattleObject {
-
-        return battleProto.BattleObject.create({
-            id: battle.id.value,
-            playerIds: battle.playerIds.value.map((id: BattleId) => id.value),
-            board: BattleBoardProtoMapper.toProto(battle.board),
-            status: BattleStatusProtoMapper.toProto(battle.status),
-            winnerId: battle.winnerId?.value,
-            lastMoveAt: battle.lastMoveAt ?? undefined,
-        });
-    }
-
     static toDomain(battle: battleProto.BattleObject): BattleEntity {
-        const battleEntityProps: BattleEntityProps = {
+        return BattleEntity.create({
             id: new BattleId(battle.id),
-            playerIds: new BattlePlayerIds(battle.playerIds.map((id: string) => new ProfileId(id))),
-            board: BattleBoardProtoMapper.toDomain(battle.board),
             status: BattleStatusProtoMapper.toDomain(battle.status),
-            winnerId: battle.winnerId ? new ProfileId(battle.winnerId) : null,
-            lastMoveAt: battle.lastMoveAt,
-        };
-        return BattleEntity.create(battleEntityProps);
+            playerIds: battle.playerIds.map(id => new ProfileId(id)),
+            mapWidth: battle.map?.width ?? 0,
+            mapHeight: battle.map?.height ?? 0,
+            participants: battle.participants.map(p => ({
+                id: new ProfileId(p.profileId),
+                state: participantState(p.state),
+                position: new Vec2(p.position?.x ?? 0, p.position?.y ?? 0),
+            })),
+        });
     }
 }
 
