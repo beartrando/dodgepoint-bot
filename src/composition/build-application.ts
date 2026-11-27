@@ -25,6 +25,8 @@ import httpClientConfig from "../infrastructure/http/configs/http.client.config"
 import WebsocketClient from "../infrastructure/websocket/websocket.client";
 import ProfileService from "../infrastructure/profile/service";
 import BattleHandler from "../infrastructure/websocket/handlers/battle.handler";
+import ClientNetworkMetrics from "../infrastructure/telemetry/client-network.metrics";
+import telemetryConfig from "../infrastructure/telemetry/telemetry.config";
 import BattleUpdatedUseCase from "../application/use-cases/battle/battle-updated";
 import AnonymousSignInUseCase from "../application/use-cases/auth/anonimous-sign-in";
 import DeviceDeviceId from "../domain/device/value-objects/device-device-id.vo";
@@ -84,13 +86,16 @@ function buildApplication() {
         botBattlesRegistry,
         botPilot,
     );
-    const battleHandler = new BattleHandler(battleUpdatedUseCase, messageLogger);
+    const clientNetworkMetrics = new ClientNetworkMetrics();
+    const battleHandler = new BattleHandler(battleUpdatedUseCase, messageLogger, clientNetworkMetrics);
 
     const websocketClient = new WebsocketClient(
         authService,
         profileService,
         websocketClientConfig,
         battleHandler,
+        clientNetworkMetrics,
+        telemetryConfig.pingInterval,
     );
 
     const websocketClientService = new WebsocketClientService(websocketClient);

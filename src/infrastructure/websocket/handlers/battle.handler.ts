@@ -9,17 +9,28 @@ import WebsocketClientHandlerInterface from "../interfaces/websocket-client-hand
 import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
 import BattleUpdtedUseCaseInterface from "./battle-updted-use-case-interface";
 import {WS_BATTLE_HANDLER} from "../../persistent-logger/stream-constants";
+import ClientNetworkMetrics from "../../telemetry/client-network.metrics";
 
 export class BattleHandler implements WebsocketClientHandlerInterface {
     constructor(
         private readonly battleUpdatedUseCaae: BattleUpdtedUseCaseInterface,
         private readonly messageLogger?: MessageLogger,
+        private readonly metrics?: ClientNetworkMetrics,
     ) {
     }
 
     async handle(data: RawData): Promise<void> {
         const buffer = new Uint8Array(data as ArrayBuffer);
         const message = streamingProto.BattleResponse.decode(buffer);
+
+        if (message.pong) {
+            this.metrics?.pongReceived(message.pong.timestamp);
+            return;
+        }
+
+        if (message.battle) {
+            this.metrics?.snapshot(message.battle.id, message.battle.tick);
+        }
 
         return runWithTraceparent(message.traceparent, () =>
             withSpan(

@@ -7,17 +7,25 @@ import WebsocketClientHandlerInterface from "./interfaces/websocket-client-handl
 import AuthService from "../auth/service";
 import ProfileService from "../profile/service";
 import {BATTLE_WS_ROUTE} from "./websocket.constants";
+import ClientNetworkMetrics from "../telemetry/client-network.metrics";
 
 class WebsocketClient {
     private ws: WebSocket | null = null;
     private reconnectAttempts = 0;
     private reconnectFn: NodeJS.Timeout | null = null;
+    private pingTimer: NodeJS.Timeout | null = null;
+    /** Номер последнего управляющего пакета в рамках соединения (BattleMove.seq). */
+    private moveSeq = 0;
+    /** Соединение было открыто: его закрытие — потеря соединения. */
+    private opened = false;
 
     constructor(
         private readonly authService: AuthService,
         private readonly profileService: ProfileService,
         private readonly websocketClientConfig: WebsocketClientConfig,
         private readonly websocketClientHandler: WebsocketClientHandlerInterface,
+        private readonly metrics?: ClientNetworkMetrics,
+        private readonly pingIntervalSeconds = 1,
     ) {
     }
 
@@ -58,6 +66,9 @@ class WebsocketClient {
 
             this.ws.on("open", () => {
                 // logger.info("Battle stream was connected");
+                this.opened = true;
+                this.moveSeq = 0;
+                this.startPing();
                 resolve(this.ws!);
             });
 
@@ -71,9 +82,13 @@ class WebsocketClient {
     }
 
     disconnect(): void {
+        this.stopPing();
+
         if (!this.ws) {
             return;
         }
+
+        this.opened = false;
 
         if (this.ws.readyState === WebSocket.OPEN) {
             this.ws.close();
@@ -91,7 +106,17 @@ class WebsocketClient {
         const ws = await this.getWs();
         if (!ws || ws.readyState !== WebSocket.OPEN) {
             console.error("⚠️ WebSocket not ready:", ws?.readyState);
+
+            if (message.move) {
+                this.metrics?.moveDropped();
+            }
+
             return;
+        }
+
+        if (message.move) {
+            message.move.seq = ++this.moveSeq;
+            this.metrics?.moveSent();
         }
 
         return withSpan(
@@ -134,8 +159,43 @@ class WebsocketClient {
 
     private closeHandler = () => {
         logger.warn("❌ Connection closed");
+        this.stopPing();
+
+        if (this.opened) {
+            this.opened = false;
+            this.metrics?.connectionLost();
+        }
+
         this.scheduleReconnect();
     };
+
+    /**
+     * ping для измерения RTT: streaming отвечает pong с тем же timestamp.
+     * Служебный пакет — отправляется напрямую, без спана.
+     */
+    private startPing(): void {
+        this.stopPing();
+
+        this.pingTimer = setInterval(() => {
+            const ws = this.ws;
+
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                return;
+            }
+
+            ws.send(streamingProto.BattleRequest.encode(
+                streamingProto.BattleRequest.create({ping: {timestamp: new Date()}}),
+            ).finish());
+            this.metrics?.pingSent();
+        }, this.pingIntervalSeconds * 1000);
+    }
+
+    private stopPing(): void {
+        if (this.pingTimer) {
+            clearInterval(this.pingTimer);
+            this.pingTimer = null;
+        }
+    }
 
     private scheduleReconnect(): void {
         if (this.reconnectFn) {
