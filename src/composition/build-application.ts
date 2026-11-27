@@ -79,12 +79,20 @@ function buildApplication() {
     const botBattlesRegistry = new BotBattlesRegistry();
     const botPilot = new BotPilot(mathRandomSource, botPilotConfig);
 
+    const connectToBattleUseCase = new ConnectToBattleUseCase(
+        jobService,
+        jobConsumersConfig.websocketSendEvent,
+        messageLogger,
+    );
+
     const battleUpdatedUseCase = new BattleUpdatedUseCase(
         profileService,
         jobService,
         jobConsumersConfig.websocketSendEvent,
         botBattlesRegistry,
         botPilot,
+        connectToBattleUseCase,
+        botPilotConfig.rejoinDelay,
     );
     const clientNetworkMetrics = new ClientNetworkMetrics();
     const battleHandler = new BattleHandler(battleUpdatedUseCase, messageLogger, clientNetworkMetrics);
@@ -106,11 +114,6 @@ function buildApplication() {
         botPilotConfig.intentInterval,
     );
 
-    const connectToBattleUseCase = new ConnectToBattleUseCase(
-        jobService,
-        jobConsumersConfig.websocketSendEvent,
-        messageLogger,
-    );
     const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(connectToBattleUseCase);
 
     const sendToStreamConsumer = new SendToStreamConsumer(websocketClientService);

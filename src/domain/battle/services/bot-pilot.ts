@@ -64,26 +64,26 @@ export class BotPilot {
         return state;
     }
 
-    /** У стены направление разворачивается к центру арены. */
+    /**
+     * У стены направление разворачивается к центру арены. Арена круглая:
+     * вписанный в mapWidth × mapHeight круг; «у стены» — ближе wallMargin к окружности.
+     */
     private avoidWalls(battle: BattleEntity, position: Vec2, heading: Vec2): Vec2 {
-        const margin = this.config.wallMargin;
-
         if (!battle.mapWidth || !battle.mapHeight) {
             return heading;
         }
 
-        const nearWall = position.x < margin
-            || position.y < margin
-            || position.x > battle.mapWidth - margin
-            || position.y > battle.mapHeight - margin;
+        const center = new Vec2(battle.mapWidth / 2, battle.mapHeight / 2);
+        const radius = Math.min(battle.mapWidth, battle.mapHeight) / 2;
+        const toCenter = center.sub(position);
 
-        if (!nearWall) {
+        if (toCenter.length() < radius - this.config.wallMargin) {
             return heading;
         }
 
-        const toCenter = new Vec2(battle.mapWidth / 2, battle.mapHeight / 2).sub(position).normalize();
+        const direction = toCenter.normalize();
 
-        return toCenter.isZero() ? heading : toCenter;
+        return direction.isZero() ? heading : direction;
     }
 
     private randomDirection(): Vec2 {

@@ -21,6 +21,8 @@ export const botPilotConfig = {
     fireChance: env("BOT_FIRE_CHANCE", 0.1),
     /** Максимальное боковое смещение прицела, |aim.x| ≤ aimMax. */
     aimMax: env("BOT_AIM_MAX", 0.5),
+    /** Через сколько секунд выбывший бот возвращается в ту же арену. */
+    rejoinDelay: env("BOT_REJOIN_DELAY", 3),
 };
 
 export type BotPilotConfig = typeof botPilotConfig;

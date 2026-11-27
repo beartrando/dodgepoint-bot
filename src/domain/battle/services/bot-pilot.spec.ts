@@ -36,6 +36,15 @@ describe("BotPilot", () => {
         expect(intent.move.x).toBeGreaterThan(0.9);
     });
 
+    it("treats the round arena wall: turns to the center near the circle, far from the square edges", () => {
+        const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
+        // (300, 300) далеко от сторон квадрата 2000×2000, но у окружности (до центра ≈ 990 из 1000).
+        const intent = pilot.decide(battle(new Vec2(300, 300)), ME, NOW)!;
+
+        expect(intent.move.x).toBeCloseTo(Math.SQRT1_2, 5);
+        expect(intent.move.y).toBeCloseTo(Math.SQRT1_2, 5);
+    });
+
     it("does nothing when the bot is not active", () => {
         const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
 
