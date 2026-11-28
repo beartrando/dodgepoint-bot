@@ -93,3 +93,81 @@ describe("BattleUpdatedUseCase: возврат выбывшего бота", () 
         expect(connect.execute).not.toHaveBeenCalled();
     });
 });
+
+describe("BattleUpdatedUseCase: бот уходит, оставшись один", () => {
+    const OTHER_BOT = new ProfileId("other-bot");
+
+    const battle = (participants: Array<[ProfileId, ParticipantStateEnum]>): BattleEntity => BattleEntity.create({
+        id: BATTLE_ID,
+        status: new BattleStatus(BattleStatusEnum.Started),
+        playerIds: participants.map(([id]) => id),
+        mapWidth: 2000,
+        mapHeight: 2000,
+        participants: participants.map(([id, state]) => ({id, state, position: new Vec2(100, 100)})),
+    });
+
+    let scheduled: Array<{callback: () => void; delayMs: number}>;
+    let enqueue: jest.Mock;
+    let connect: jest.Mocked<ConnectToBattleUseCase>;
+    let registry: BotBattlesRegistry;
+    let useCase: BattleUpdatedUseCase;
+
+    const leaveRequests = () => enqueue.mock.calls.filter(([, request]) => request.leave);
+
+    beforeEach(() => {
+        scheduled = [];
+        enqueue = jest.fn();
+        connect = {execute: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
+        registry = new BotBattlesRegistry();
+        useCase = new BattleUpdatedUseCase(
+            {fetchProfile: jest.fn().mockResolvedValue({id: ME})} as unknown as ProfileService,
+            {enqueue} as unknown as JobService,
+            "ws.send",
+            registry,
+            new BotPilot({next: () => 0.5}, botPilotConfig),
+            connect,
+            3,
+            (callback, delayMs) => scheduled.push({callback, delayMs}),
+        );
+    });
+
+    it("уходит, если остальные участники вышли или выбыли", async () => {
+        await useCase.execute(battle([
+            [ME, ParticipantStateEnum.Active],
+            [PLAYER, ParticipantStateEnum.Left],
+            [OTHER_BOT, ParticipantStateEnum.Eliminated],
+        ]));
+
+        expect(leaveRequests()).toEqual([["ws.send", expect.objectContaining({leave: {battleId: BATTLE_ID.value}})]]);
+        expect(registry.battles()).toHaveLength(0);
+    });
+
+    it("не уходит, пока в битве есть другой активный участник — бот или игрок", async () => {
+        await useCase.execute(battle([[ME, ParticipantStateEnum.Active], [OTHER_BOT, ParticipantStateEnum.Active]]));
+
+        expect(leaveRequests()).toHaveLength(0);
+        expect(registry.battles()).toHaveLength(1);
+    });
+
+    it("запрашивает выход один раз и больше не управляет и не возвращается", async () => {
+        const alone = battle([[ME, ParticipantStateEnum.Active], [PLAYER, ParticipantStateEnum.Left]]);
+
+        await useCase.execute(alone);
+        await useCase.execute(alone);
+        await useCase.execute(battle([[ME, ParticipantStateEnum.Left], [PLAYER, ParticipantStateEnum.Active]]));
+
+        expect(leaveRequests()).toHaveLength(1);
+        expect(registry.battles()).toHaveLength(0);
+        expect(scheduled).toHaveLength(0);
+    });
+
+    it("отменяет запланированный возврат, если остался один", async () => {
+        await useCase.execute(battle([[ME, ParticipantStateEnum.Eliminated], [PLAYER, ParticipantStateEnum.Active]]));
+        await useCase.execute(battle([[ME, ParticipantStateEnum.Active], [PLAYER, ParticipantStateEnum.Left]]));
+
+        scheduled[0].callback();
+
+        expect(connect.execute).not.toHaveBeenCalled();
+        expect(leaveRequests()).toHaveLength(1);
+    });
+});

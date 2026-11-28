@@ -62,6 +62,11 @@ export class BattleEntity {
     participant(profileId: ProfileId): BattleParticipantView | null {
         return this.participants.find(p => p.id.equals(profileId)) ?? null;
     }
+
+    /** Есть ли в битве активные участники, кроме profileId. Бот от игрока не отличим. */
+    hasOtherActiveParticipants(profileId: ProfileId): boolean {
+        return this.participants.some(p => p.state === ParticipantStateEnum.Active && !p.id.equals(profileId));
+    }
 }
 
 export default BattleEntity;

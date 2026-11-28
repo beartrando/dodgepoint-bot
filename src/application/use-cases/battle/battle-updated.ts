@@ -20,7 +20,9 @@ const defaultScheduler: DelayScheduler = (callback, delayMs) => {
  * Снимок битвы от сервера:
  *  - READY — бот один раз подтверждает старт;
  *  - STARTED — снимок запоминается, по нему пилот выбирает намерения;
- *    если бот выбыл (или ушёл), через rejoinDelay он возвращается в ту же арену;
+ *    если бот выбыл, через rejoinDelay он возвращается в ту же арену;
+ *    если кроме бота активных участников не осталось, бот уходит (leave) и больше
+ *    в эту битву не возвращается — без участников engine её завершит;
  *  - FINISHED / CANCELLED — битва забывается.
  */
 export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
@@ -63,14 +65,38 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
         }
 
         if (battle.is(BattleStatusEnum.Started)) {
-            this.registry.update(battle);
+            if (this.registry.isLeaveRequested(battle.id.value)) {
+                return;
+            }
 
             const me = battle.participant(profile.id);
+
+            if (me?.state === ParticipantStateEnum.Active && !battle.hasOtherActiveParticipants(profile.id)) {
+                await this.leave(battle);
+                return;
+            }
+
+            this.registry.update(battle);
 
             if (me && me.state !== ParticipantStateEnum.Active) {
                 this.scheduleRejoin(battle);
             }
         }
+    }
+
+    /** Бот остался в битве один: выйти из неё. Запрос отправляется один раз. */
+    private async leave(battle: BattleEntity): Promise<void> {
+        if (!this.registry.markLeaveRequested(battle.id.value)) {
+            return;
+        }
+
+        this.pilot.forget(battle.id.value);
+
+        const request = streamingProto.BattleRequest.create({
+            leave: {battleId: battle.id.value},
+        });
+
+        await this.jobService.enqueue(this.websocketSendEventTopic, request);
     }
 
     /**

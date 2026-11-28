@@ -2,13 +2,14 @@ import BattleEntity from "../../domain/battle/battle.entity";
 
 /**
  * Битвы, в которых участвует бот: последний снимок каждой идущей битвы,
- * битвы, для которых уже отправлено подтверждение старта, и битвы,
- * в которые выбывший бот уже собирается вернуться.
+ * битвы, для которых уже отправлено подтверждение старта, битвы,
+ * в которые выбывший бот уже собирается вернуться, и битвы, из которых бот ушёл сам.
  */
 export class BotBattlesRegistry {
     private readonly active = new Map<string, BattleEntity>();
     private readonly startRequested = new Set<string>();
     private readonly rejoinScheduled = new Set<string>();
+    private readonly leaveRequested = new Set<string>();
 
     update(battle: BattleEntity): void {
         this.active.set(battle.id.value, battle);
@@ -18,6 +19,27 @@ export class BotBattlesRegistry {
         this.active.delete(battleId);
         this.startRequested.delete(battleId);
         this.rejoinScheduled.delete(battleId);
+        this.leaveRequested.delete(battleId);
+    }
+
+    /**
+     * true — выход ещё не запрошен (и теперь отмечен запрошенным). Битва перестаёт
+     * быть идущей для пилота, запланированный возврат отменяется.
+     */
+    markLeaveRequested(battleId: string): boolean {
+        if (this.leaveRequested.has(battleId)) {
+            return false;
+        }
+
+        this.leaveRequested.add(battleId);
+        this.active.delete(battleId);
+        this.rejoinScheduled.delete(battleId);
+
+        return true;
+    }
+
+    isLeaveRequested(battleId: string): boolean {
+        return this.leaveRequested.has(battleId);
     }
 
     /** true — возврат в битву ещё не запланирован (и теперь отмечен запланированным). */
