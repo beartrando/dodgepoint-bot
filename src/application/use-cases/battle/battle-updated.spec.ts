@@ -149,6 +149,20 @@ describe("BattleUpdatedUseCase: бот уходит, оставшись один
         expect(registry.battles()).toHaveLength(1);
     });
 
+    it("в битве на 3+ участников не уходит, пока активен хоть кто-то, кроме бота", async () => {
+        const SECOND_PLAYER = new ProfileId("player-2");
+
+        await useCase.execute(battle([
+            [PLAYER, ParticipantStateEnum.Left],
+            [ME, ParticipantStateEnum.Active],
+            [OTHER_BOT, ParticipantStateEnum.Eliminated],
+            [SECOND_PLAYER, ParticipantStateEnum.Active],
+        ]));
+
+        expect(leaveRequests()).toHaveLength(0);
+        expect(registry.battles()).toHaveLength(1);
+    });
+
     it("запрашивает выход один раз и больше не управляет и не возвращается", async () => {
         const alone = battle([[ME, ParticipantStateEnum.Active], [PLAYER, ParticipantStateEnum.Left]]);
 
