@@ -20,8 +20,10 @@ const defaultScheduler: DelayScheduler = (callback, delayMs) => {
  * Снимок битвы от сервера (приходит, когда BattleStart бота принят):
  *  - STARTED — снимок запоминается, по нему пилот выбирает намерения;
  *    если бот выбыл, через rejoinDelay он возвращается в ту же арену;
- *    если кроме бота активных участников не осталось, бот уходит (leave) и больше
- *    в эту битву не возвращается — без участников engine её завершит;
+ *    если кроме бота активных участников не осталось (а другие в битве были), бот уходит
+ *    (leave) и больше в эту битву не возвращается — без участников engine её завершит.
+ *    Снимок, где есть только бот, — не повод уходить: остальные приняты, но ещё не
+ *    подключились (в снимках их нет до BattleStart);
  *  - FINISHED / CANCELLED — битва забывается.
  */
 export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
@@ -59,7 +61,9 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
 
             const me = battle.participant(profile.id);
 
-            if (me?.state === ParticipantStateEnum.Active && !battle.hasOtherActiveParticipants(profile.id)) {
+            if (me?.state === ParticipantStateEnum.Active
+                && battle.hasOtherParticipants(profile.id)
+                && !battle.hasOtherActiveParticipants(profile.id)) {
                 await this.leave(battle);
                 return;
             }

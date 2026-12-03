@@ -142,6 +142,20 @@ describe("BattleUpdatedUseCase: бот уходит, оставшись один
         expect(registry.battles()).toHaveLength(0);
     });
 
+    it("не уходит, пока в снимке только он сам: остальные ещё не подключились", async () => {
+        await useCase.execute(battle([[ME, ParticipantStateEnum.Active]]));
+
+        expect(leaveRequests()).toHaveLength(0);
+        expect(registry.battles()).toHaveLength(1);
+    });
+
+    it("уходит, если принятый игрок так и не подключился (в снимке появился как LEFT)", async () => {
+        await useCase.execute(battle([[ME, ParticipantStateEnum.Active]]));
+        await useCase.execute(battle([[ME, ParticipantStateEnum.Active], [PLAYER, ParticipantStateEnum.Left]]));
+
+        expect(leaveRequests()).toHaveLength(1);
+    });
+
     it("не уходит, пока в битве есть другой активный участник — бот или игрок", async () => {
         await useCase.execute(battle([[ME, ParticipantStateEnum.Active], [OTHER_BOT, ParticipantStateEnum.Active]]));
 
