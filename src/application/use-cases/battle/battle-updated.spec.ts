@@ -36,7 +36,7 @@ describe("BattleUpdatedUseCase: возврат выбывшего бота", () 
 
     beforeEach(() => {
         scheduled = [];
-        connect = {execute: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
+        connect = {execute: jest.fn(), forget: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
         useCase = new BattleUpdatedUseCase(
             {fetchProfile: jest.fn().mockResolvedValue({id: ME})} as unknown as ProfileService,
             {enqueue: jest.fn()} as unknown as JobService,
@@ -117,7 +117,7 @@ describe("BattleUpdatedUseCase: бот уходит, оставшись один
     beforeEach(() => {
         scheduled = [];
         enqueue = jest.fn();
-        connect = {execute: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
+        connect = {execute: jest.fn(), forget: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
         registry = new BotBattlesRegistry();
         useCase = new BattleUpdatedUseCase(
             {fetchProfile: jest.fn().mockResolvedValue({id: ME})} as unknown as ProfileService,

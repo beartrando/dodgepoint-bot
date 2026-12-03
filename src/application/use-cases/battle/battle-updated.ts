@@ -17,8 +17,7 @@ const defaultScheduler: DelayScheduler = (callback, delayMs) => {
 };
 
 /**
- * Снимок битвы от сервера:
- *  - READY — бот один раз подтверждает старт;
+ * Снимок битвы от сервера (приходит, когда BattleStart бота принят):
  *  - STARTED — снимок запоминается, по нему пилот выбирает намерения;
  *    если бот выбыл, через rejoinDelay он возвращается в ту же арену;
  *    если кроме бота активных участников не осталось, бот уходит (leave) и больше
@@ -49,18 +48,7 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
         if (battle.isTerminal()) {
             this.registry.remove(battle.id.value);
             this.pilot.forget(battle.id.value);
-            return;
-        }
-
-        if (battle.is(BattleStatusEnum.Ready)) {
-            if (this.registry.markStartRequested(battle.id.value)) {
-                const request = streamingProto.BattleRequest.create({
-                    start: {battleId: battle.id.value},
-                });
-
-                await this.jobService.enqueue(this.websocketSendEventTopic, request);
-            }
-
+            this.connectToBattle.forget(battle.id.value);
             return;
         }
 

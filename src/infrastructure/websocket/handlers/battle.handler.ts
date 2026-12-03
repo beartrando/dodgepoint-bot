@@ -10,10 +10,12 @@ import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
 import BattleUpdtedUseCaseInterface from "./battle-updted-use-case-interface";
 import {WS_BATTLE_HANDLER} from "../../persistent-logger/stream-constants";
 import ClientNetworkMetrics from "../../telemetry/client-network.metrics";
+import type ConnectToBattleUseCase from "../../../application/use-cases/battle/connect-to-battle";
 
 export class BattleHandler implements WebsocketClientHandlerInterface {
     constructor(
         private readonly battleUpdatedUseCaae: BattleUpdtedUseCaseInterface,
+        private readonly connectToBattle: Pick<ConnectToBattleUseCase, "startResult" | "map">,
         private readonly messageLogger?: MessageLogger,
         private readonly metrics?: ClientNetworkMetrics,
     ) {
@@ -37,7 +39,12 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
                 'ws.battle.response',
                 async () => {
                     try {
-                        // logger.log("📩 Got response:", message);
+                        if (message.start) {
+                            this.messageLogger?.logIn(WS_BATTLE_HANDLER, message.start);
+                            await this.connectToBattle.startResult(message.start.battleId, message.start.accepted);
+                            return;
+                        }
+
                         if (!message.battle) {
                             return;
                         }
@@ -50,7 +57,7 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
                             );
                         }
 
-                        const battle = BattleProtoMapper.toDomain(message.battle);
+                        const battle = BattleProtoMapper.toDomain(message.battle, this.connectToBattle.map(message.battle.id));
                         await this.battleUpdatedUseCaae.execute(battle);
                     } catch (err) {
                         logger.error("❌ Failed to parse message:", err);

@@ -32,7 +32,7 @@ import AnonymousSignInUseCase from "../application/use-cases/auth/anonimous-sign
 import DeviceDeviceId from "../domain/device/value-objects/device-device-id.vo";
 import domainBattleConfig from "../domain/device/config/config";
 import FetchProfileUseCase from "../application/use-cases/profile/fetch-profile";
-import ConnectToBattleUseCase from "../application/use-cases/battle/connect-to-battle";
+import ConnectToBattleUseCase, {defaultConnectToBattleConfig} from "../application/use-cases/battle/connect-to-battle";
 import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers/connecting-battle-request";
 import RefreshTokensUseCase from "../application/use-cases/auth/refresh-tokens";
 import BotBattlesRegistry from "../application/battle/bot-battles.registry";
@@ -80,8 +80,11 @@ function buildApplication() {
     const botPilot = new BotPilot(mathRandomSource, botPilotConfig);
 
     const connectToBattleUseCase = new ConnectToBattleUseCase(
+        httpService,
+        authService,
         jobService,
         jobConsumersConfig.websocketSendEvent,
+        defaultConnectToBattleConfig,
         messageLogger,
     );
 
@@ -95,7 +98,7 @@ function buildApplication() {
         botPilotConfig.rejoinDelay,
     );
     const clientNetworkMetrics = new ClientNetworkMetrics();
-    const battleHandler = new BattleHandler(battleUpdatedUseCase, messageLogger, clientNetworkMetrics);
+    const battleHandler = new BattleHandler(battleUpdatedUseCase, connectToBattleUseCase, messageLogger, clientNetworkMetrics);
 
     const websocketClient = new WebsocketClient(
         authService,

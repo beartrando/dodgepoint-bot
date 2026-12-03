@@ -18,13 +18,14 @@ const participantState = (state: battleProto.ParticipantState): ParticipantState
 };
 
 export class BattleProtoMapper {
-    static toDomain(battle: battleProto.BattleObject): BattleEntity {
+    /** Снимок engine; карта — из свойств битвы (в BattleObject её нет). */
+    static toDomain(battle: battleProto.BattleObject, map?: { width: number; height: number }): BattleEntity {
         return BattleEntity.create({
             id: new BattleId(battle.id),
             status: BattleStatusProtoMapper.toDomain(battle.status),
-            playerIds: battle.playerIds.map(id => new ProfileId(id)),
-            mapWidth: battle.map?.width ?? 0,
-            mapHeight: battle.map?.height ?? 0,
+            playerIds: battle.participants.map(p => new ProfileId(p.profileId)),
+            mapWidth: map?.width ?? 0,
+            mapHeight: map?.height ?? 0,
             participants: battle.participants.map(p => ({
                 id: new ProfileId(p.profileId),
                 state: participantState(p.state),

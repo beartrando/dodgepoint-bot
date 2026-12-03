@@ -1,0 +1,145 @@
+import ConnectToBattleUseCase, {ConnectToBattleConfig} from "./connect-to-battle";
+import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
+import HttpClient from "../../../infrastructure/http/client";
+import AuthService from "../../../infrastructure/auth/service";
+import JobService from "../../../infrastructure/job/service";
+import * as battleProto from "../../../contracts/proto/battle";
+
+const B1 = new BattleId("b1");
+const CONFIG: ConnectToBattleConfig = {retryInterval: 1, maxStartRejections: 3, maxQueuePolls: 2, maxInits: 1};
+
+const props = (status: battleProto.BattleStatus, id = "b1", map?: object) => ({properties: {id, status, map}});
+
+function build(initResponses: object[]) {
+    const scheduled: Array<() => void> = [];
+    const http = {
+        post: jest.fn(async (uri: string) => (uri === "battle/init" ? initResponses.shift() : {})),
+        get: jest.fn().mockResolvedValue(props(battleProto.BattleStatus.STARTED, "b1", {width: 2000, height: 1500})),
+    };
+    const enqueue = jest.fn().mockResolvedValue(1);
+    const auth = {ensureAuthenticated: jest.fn().mockResolvedValue(undefined), accessToken: {value: "t"}};
+
+    const useCase = new ConnectToBattleUseCase(
+        http as unknown as HttpClient,
+        auth as unknown as AuthService,
+        {enqueue} as unknown as JobService,
+        "ws.send",
+        CONFIG,
+        undefined,
+        callback => scheduled.push(callback),
+    );
+
+    const run = async () => {
+        const next = scheduled.shift();
+
+        next?.();
+        await new Promise(resolve => setImmediate(resolve));
+    };
+
+    const starts = () => enqueue.mock.calls.filter(([, r]) => r.start).length;
+    const inits = () => http.post.mock.calls.filter(([uri]) => uri === "battle/init").length;
+    const leaves = () => http.post.mock.calls.filter(([uri]) => uri === "battle/leave").map(([, o]) => o.body.battleId);
+
+    return {useCase, scheduled, http, run, starts, inits, leaves};
+}
+
+describe("ConnectToBattleUseCase", () => {
+    it("битва сформирована — по WebSocket уходит start; принят — карта из свойств", async () => {
+        const {useCase, starts, http} = build([props(battleProto.BattleStatus.MATCHED)]);
+
+        await useCase.execute(B1);
+
+        expect(http.post).toHaveBeenCalledWith("battle/init", expect.objectContaining({body: {battleId: "b1"}}));
+        expect(starts()).toBe(1);
+
+        await useCase.startResult("b1", true);
+
+        expect(http.get).toHaveBeenCalledWith("battle/getProperties?battleId=b1", expect.anything());
+        expect(useCase.map("b1")).toEqual({width: 2000, height: 1500});
+    });
+
+    it("битва в очереди — initBattle повторяется раз в секунду (heartbeat), потом start", async () => {
+        const {useCase, scheduled, run, starts, inits} = build([
+            props(battleProto.BattleStatus.CREATED),
+            props(battleProto.BattleStatus.STARTED, "b1", {width: 100, height: 100}),
+        ]);
+
+        await useCase.execute(B1);
+
+        expect(starts()).toBe(0);
+        expect(scheduled).toHaveLength(1);
+
+        await run();
+
+        expect(inits()).toBe(2);
+        expect(starts()).toBe(1);
+        expect(useCase.map("b1")).toEqual({width: 100, height: 100});
+    });
+
+    it("очередь не собралась за maxQueuePolls — бот уходит из неё", async () => {
+        const created = () => props(battleProto.BattleStatus.CREATED);
+        const {useCase, run, leaves, scheduled} = build([created(), created(), created()]);
+
+        await useCase.execute(B1);
+        await run();
+        await run();
+
+        expect(leaves()).toEqual(["b1"]);
+        expect(scheduled).toHaveLength(0);
+    });
+
+    it("отказ на start — повтор через секунду; после maxStartRejections — initBattle заново", async () => {
+        const matched = () => props(battleProto.BattleStatus.MATCHED);
+        const {useCase, run, starts, inits} = build([matched(), matched()]);
+
+        await useCase.execute(B1);
+        await useCase.startResult("b1", false);
+        await run();
+        await useCase.startResult("b1", false);
+        await run();
+
+        expect(starts()).toBe(3);
+
+        await useCase.startResult("b1", false);
+        await run();
+
+        expect(inits()).toBe(2);
+        expect(starts()).toBe(4);
+    });
+
+    it("после maxInits серий отказов бот сдаётся", async () => {
+        const matched = () => props(battleProto.BattleStatus.MATCHED);
+        const {useCase, run, scheduled} = build([matched(), matched()]);
+
+        await useCase.execute(B1);
+
+        for (let series = 0; series < 2; series++) {
+            for (let i = 0; i < CONFIG.maxStartRejections; i++) {
+                await useCase.startResult("b1", false);
+                await run();
+            }
+        }
+
+        expect(scheduled).toHaveLength(0);
+        await useCase.startResult("b1", false);
+        expect(scheduled).toHaveLength(0);
+    });
+
+    it("битвы уже нет и matchmaking поставил бота в новую очередь — бот из неё уходит", async () => {
+        const {useCase, starts, leaves} = build([props(battleProto.BattleStatus.CREATED, "other")]);
+
+        await useCase.execute(B1);
+
+        expect(leaves()).toEqual(["other"]);
+        expect(starts()).toBe(0);
+    });
+
+    it("битва завершена — не подключается", async () => {
+        const {useCase, starts, scheduled} = build([props(battleProto.BattleStatus.FINISHED)]);
+
+        await useCase.execute(B1);
+
+        expect(starts()).toBe(0);
+        expect(scheduled).toHaveLength(0);
+    });
+});
