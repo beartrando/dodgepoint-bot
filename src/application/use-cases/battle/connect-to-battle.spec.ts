@@ -49,7 +49,9 @@ describe("ConnectToBattleUseCase", () => {
 
         await useCase.execute(B1);
 
-        expect(http.post).toHaveBeenCalledWith("battle/init", expect.objectContaining({body: {battleId: "b1"}}));
+        expect(http.post).toHaveBeenCalledWith("battle/init", expect.objectContaining({
+            body: {battleId: "b1", type: "PARTICIPANT_TYPE_BOT"},
+        }));
         expect(starts()).toBe(1);
 
         await useCase.startResult("b1", true);

@@ -19,11 +19,16 @@ const defaultScheduler: ConnectScheduler = (callback, delayMs) => {
 export type BattleMapSize = { width: number; height: number };
 
 /** Свойства битвы из ответа gateway (proto3 JSON: статус — число). */
-type BattlePropertiesJson = {
+export type BattlePropertiesJson = {
     id?: string;
     status?: number;
     map?: { width?: number; height?: number };
+    activePlayerIds?: string[];
+    botIds?: string[];
 };
+
+/** Бот сообщает о себе при входе в битву (DODGEPOINT-10). */
+const BOT_PARTICIPANT_TYPE = "PARTICIPANT_TYPE_BOT";
 
 type BattlePropertiesResponseJson = { properties?: BattlePropertiesJson };
 
@@ -49,7 +54,7 @@ type ConnectAttempt = { queuePolls: number; rejections: number; inits: number };
 
 /**
  * Вход бота в битву тем же путём, что у клиента:
- *  1. initBattle по HTTP (gateway) с id битвы: пока битва в очереди (CREATED),
+ *  1. initBattle по HTTP (gateway) с id битвы и type = BOT: пока битва в очереди (CREATED),
  *     запрос повторяется раз в retryInterval — это heartbeat очереди;
  *  2. битва сформирована (MATCHED / STARTED) — по WebSocket уходит BattleStart;
  *     отказ engine (бот ещё не принят) — повтор через retryInterval, после
@@ -80,7 +85,7 @@ export class ConnectToBattleUseCase {
         let properties: BattlePropertiesJson | undefined;
 
         try {
-            properties = (await this.post("battle/init", {battleId: id}))?.properties;
+            properties = (await this.post("battle/init", {battleId: id, type: BOT_PARTICIPANT_TYPE}))?.properties;
         } catch (err) {
             logger.error({err}, "bot battle init failed");
         }
@@ -135,7 +140,7 @@ export class ConnectToBattleUseCase {
             this.attempts.delete(battleId);
 
             if (!this.maps.has(battleId)) {
-                await this.fetchMap(battleId);
+                await this.properties(battleId);
             }
 
             return;
@@ -177,7 +182,8 @@ export class ConnectToBattleUseCase {
         await this.jobService.enqueue(this.websocketSendEventTopic, request);
     }
 
-    private async fetchMap(battleId: string): Promise<void> {
+    /** Свойства битвы (battle/getProperties); карта запоминается. Ошибка — undefined. */
+    async properties(battleId: string): Promise<BattlePropertiesJson | undefined> {
         try {
             await this.authService.ensureAuthenticated();
 
@@ -189,8 +195,11 @@ export class ConnectToBattleUseCase {
             if (response?.properties) {
                 this.rememberMap(battleId, response.properties);
             }
+
+            return response?.properties;
         } catch (err) {
             logger.error({err}, "bot battle properties failed");
+            return undefined;
         }
     }
 

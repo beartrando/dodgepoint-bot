@@ -28,6 +28,8 @@ import BattleHandler from "../infrastructure/websocket/handlers/battle.handler";
 import ClientNetworkMetrics from "../infrastructure/telemetry/client-network.metrics";
 import telemetryConfig from "../infrastructure/telemetry/telemetry.config";
 import BattleUpdatedUseCase from "../application/use-cases/battle/battle-updated";
+import LeaveBattleUseCase from "../application/use-cases/battle/leave-battle";
+import HumanlessLeaveUseCase from "../application/use-cases/battle/humanless-leave";
 import AnonymousSignInUseCase from "../application/use-cases/auth/anonimous-sign-in";
 import DeviceDeviceId from "../domain/device/value-objects/device-device-id.vo";
 import domainBattleConfig from "../domain/device/config/config";
@@ -88,13 +90,28 @@ function buildApplication() {
         messageLogger,
     );
 
-    const battleUpdatedUseCase = new BattleUpdatedUseCase(
-        profileService,
+    const leaveBattleUseCase = new LeaveBattleUseCase(
         jobService,
         jobConsumersConfig.websocketSendEvent,
         botBattlesRegistry,
         botPilot,
+    );
+
+    const humanlessLeaveUseCase = new HumanlessLeaveUseCase(
+        battleId => connectToBattleUseCase.properties(battleId),
+        battleId => leaveBattleUseCase.execute(battleId),
+        {
+            pollInterval: botPilotConfig.propertiesPollInterval,
+            leaveDelay: botPilotConfig.humanlessLeaveDelay,
+        },
+    );
+
+    const battleUpdatedUseCase = new BattleUpdatedUseCase(
+        profileService,
+        botBattlesRegistry,
+        botPilot,
         connectToBattleUseCase,
+        humanlessLeaveUseCase,
         botPilotConfig.rejoinDelay,
     );
     const clientNetworkMetrics = new ClientNetworkMetrics();

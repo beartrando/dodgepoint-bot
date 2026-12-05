@@ -1,5 +1,3 @@
-import * as streamingProto from "../../../contracts/proto/streaming";
-import JobService from "../../../infrastructure/job/service";
 import ProfileService from "../../../infrastructure/profile/service";
 import BattleUpdtedUseCaseInterface from "../../../infrastructure/websocket/handlers/battle-updted-use-case-interface";
 import BattleEntity from "../../../domain/battle/battle.entity";
@@ -8,6 +6,7 @@ import ParticipantStateEnum from "../../../domain/battle/enums/participant-state
 import BotBattlesRegistry from "../../battle/bot-battles.registry";
 import BotPilot from "../../../domain/battle/services/bot-pilot";
 import ConnectToBattleUseCase from "./connect-to-battle";
+import HumanlessLeaveUseCase from "./humanless-leave";
 
 /** Отложенный запуск: в проде — setTimeout, в тестах — ручной. */
 export type DelayScheduler = (callback: () => void, delayMs: number) => void;
@@ -18,22 +17,20 @@ const defaultScheduler: DelayScheduler = (callback, delayMs) => {
 
 /**
  * Снимок битвы от сервера (приходит, когда BattleStart бота принят):
- *  - STARTED — снимок запоминается, по нему пилот выбирает намерения;
- *    если бот выбыл, через rejoinDelay он возвращается в ту же арену;
- *    если кроме бота активных участников не осталось (а другие в битве были), бот уходит
- *    (leave) и больше в эту битву не возвращается — без участников engine её завершит.
- *    Снимок, где есть только бот, — не повод уходить: остальные приняты, но ещё не
- *    подключились (в снимках их нет до BattleStart);
+ *  - STARTED — снимок запоминается, по нему пилот выбирает намерения; начинается
+ *    наблюдение за битвой без людей (HumanlessLeaveUseCase: бот сам уходит, если
+ *    люди в битве были и их нет 60 с); если бот выбыл, через rejoinDelay он
+ *    возвращается в ту же арену;
  *  - FINISHED / CANCELLED — битва забывается.
+ * После выхода (leave) снимки битвы бот игнорирует.
  */
 export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
     constructor(
         private readonly profileService: ProfileService,
-        private readonly jobService: JobService,
-        private readonly websocketSendEventTopic: string,
         private readonly registry: BotBattlesRegistry,
         private readonly pilot: BotPilot,
         private readonly connectToBattle: ConnectToBattleUseCase,
+        private readonly humanlessLeave: HumanlessLeaveUseCase,
         /** Задержка возврата выбывшего бота, с. */
         private readonly rejoinDelay: number,
         private readonly schedule: DelayScheduler = defaultScheduler,
@@ -51,6 +48,7 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
             this.registry.remove(battle.id.value);
             this.pilot.forget(battle.id.value);
             this.connectToBattle.forget(battle.id.value);
+            this.humanlessLeave.forget(battle.id.value);
             return;
         }
 
@@ -59,36 +57,15 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
                 return;
             }
 
-            const me = battle.participant(profile.id);
-
-            if (me?.state === ParticipantStateEnum.Active
-                && battle.hasOtherParticipants(profile.id)
-                && !battle.hasOtherActiveParticipants(profile.id)) {
-                await this.leave(battle);
-                return;
-            }
-
             this.registry.update(battle);
+            this.humanlessLeave.watch(battle.id);
+
+            const me = battle.participant(profile.id);
 
             if (me && me.state !== ParticipantStateEnum.Active) {
                 this.scheduleRejoin(battle);
             }
         }
-    }
-
-    /** Бот остался в битве один: выйти из неё. Запрос отправляется один раз. */
-    private async leave(battle: BattleEntity): Promise<void> {
-        if (!this.registry.markLeaveRequested(battle.id.value)) {
-            return;
-        }
-
-        this.pilot.forget(battle.id.value);
-
-        const request = streamingProto.BattleRequest.create({
-            leave: {battleId: battle.id.value},
-        });
-
-        await this.jobService.enqueue(this.websocketSendEventTopic, request);
     }
 
     /**

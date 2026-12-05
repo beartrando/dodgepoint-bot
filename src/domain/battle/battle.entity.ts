@@ -62,20 +62,6 @@ export class BattleEntity {
     participant(profileId: ProfileId): BattleParticipantView | null {
         return this.participants.find(p => p.id.equals(profileId)) ?? null;
     }
-
-    /**
-     * Был ли в битве кто-то, кроме profileId (в любом состоянии). Принятые, но ещё
-     * не подключившиеся игроки в снимке не видны; не подключившийся за startTimeout
-     * появляется в снимке как LEFT.
-     */
-    hasOtherParticipants(profileId: ProfileId): boolean {
-        return this.participants.some(p => !p.id.equals(profileId));
-    }
-
-    /** Есть ли в битве активные участники, кроме profileId. Бот от игрока не отличим. */
-    hasOtherActiveParticipants(profileId: ProfileId): boolean {
-        return this.participants.some(p => p.state === ParticipantStateEnum.Active && !p.id.equals(profileId));
-    }
 }
 
 export default BattleEntity;
