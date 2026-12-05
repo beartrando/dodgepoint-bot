@@ -1,0 +1,41 @@
+import UseCaseInterface from "../interfaces/use-case.interface";
+import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
+import LeaveBattleUseCase from "../../../application/use-cases/battle/leave-battle";
+import logger from "@shared/logger";
+
+/** Сообщение bot.leave-request (matchmaking: в битве только боты, люди ушли). */
+export type BotLeaveRequest = { battleId: string };
+
+/**
+ * Команда matchmaking выйти из битвы без людей (DODGEPOINT-24). Выходят все
+ * боты пула, участвующие в битве; остальные команду игнорируют.
+ *
+ * Получить её должен каждый экземпляр bot: при нескольких репликах у каждой
+ * должна быть своя consumer group (сейчас реплика одна).
+ */
+export class LeaveBattleRequestConsumer implements UseCaseInterface<BotLeaveRequest> {
+    constructor(
+        /** Выход по каждому боту пула. */
+        private readonly leaveBattle: LeaveBattleUseCase[],
+    ) {
+    }
+
+    async execute(topic: string, partition: number, message: BotLeaveRequest): Promise<void> {
+        try {
+            if (!message?.battleId) {
+                return;
+            }
+
+            const battleId = new BattleId(message.battleId);
+
+            await Promise.all(this.leaveBattle.map(useCase => useCase.execute(battleId)));
+        } catch (error) {
+            logger.error(`[Kafka] Failed to process bot leave request`, {
+                rawValue: message?.battleId,
+                error,
+            });
+        }
+    }
+}
+
+export default LeaveBattleRequestConsumer;

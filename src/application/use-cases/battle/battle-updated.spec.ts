@@ -10,7 +10,7 @@ import ParticipantStateEnum from "../../../domain/battle/enums/participant-state
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import Vec2 from "../../../domain/common/value-objects/vec2.vo";
 import ProfileService from "../../../infrastructure/profile/service";
-import HumanlessLeaveUseCase from "./humanless-leave";
+import BattlePropertiesPollUseCase from "./battle-properties-poll";
 import botPilotConfig from "../../../domain/battle/config/config";
 
 const ME = new ProfileId("bot");
@@ -32,21 +32,21 @@ const snapshot = (myState: ParticipantStateEnum, status = BattleStatusEnum.Start
 describe("BattleUpdatedUseCase", () => {
     let scheduled: Array<{callback: () => void; delayMs: number}>;
     let connect: jest.Mocked<ConnectToBattleUseCase>;
-    let humanless: jest.Mocked<HumanlessLeaveUseCase>;
+    let poll: jest.Mocked<BattlePropertiesPollUseCase>;
     let registry: BotBattlesRegistry;
     let useCase: BattleUpdatedUseCase;
 
     beforeEach(() => {
         scheduled = [];
         connect = {execute: jest.fn(), forget: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
-        humanless = {watch: jest.fn(), forget: jest.fn()} as unknown as jest.Mocked<HumanlessLeaveUseCase>;
+        poll = {watch: jest.fn(), forget: jest.fn()} as unknown as jest.Mocked<BattlePropertiesPollUseCase>;
         registry = new BotBattlesRegistry();
         useCase = new BattleUpdatedUseCase(
             {fetchProfile: jest.fn().mockResolvedValue({id: ME})} as unknown as ProfileService,
             registry,
             new BotPilot({next: () => 0.5}, botPilotConfig),
             connect,
-            humanless,
+            poll,
             3,
             (callback, delayMs) => scheduled.push({callback, delayMs}),
         );
@@ -96,19 +96,19 @@ describe("BattleUpdatedUseCase", () => {
         expect(connect.execute).not.toHaveBeenCalled();
     });
 
-    it("идущая битва: начинается наблюдение за битвой без людей", async () => {
+    it("идущая битва: начинается опрос свойств", async () => {
         await useCase.execute(snapshot(ParticipantStateEnum.Active));
 
-        expect(humanless.watch).toHaveBeenCalledWith(BATTLE_ID);
+        expect(poll.watch).toHaveBeenCalledWith(BATTLE_ID);
     });
 
-    it("завершённая битва: наблюдение прекращается", async () => {
+    it("завершённая битва: опрос свойств прекращается", async () => {
         await useCase.execute(snapshot(ParticipantStateEnum.Active, BattleStatusEnum.Finished));
 
-        expect(humanless.forget).toHaveBeenCalledWith(BATTLE_ID.value);
+        expect(poll.forget).toHaveBeenCalledWith(BATTLE_ID.value);
     });
 
-    it("остаться одному в снимке — не повод уходить: решают свойства битвы", async () => {
+    it("остаться одному в снимке — не повод уходить: выход только по команде matchmaking", async () => {
         await useCase.execute(BattleEntity.create({
             id: BATTLE_ID,
             status: new BattleStatus(BattleStatusEnum.Started),
@@ -130,6 +130,6 @@ describe("BattleUpdatedUseCase", () => {
 
         expect(registry.battles()).toHaveLength(0);
         expect(scheduled).toHaveLength(0);
-        expect(humanless.watch).not.toHaveBeenCalled();
+        expect(poll.watch).not.toHaveBeenCalled();
     });
 });

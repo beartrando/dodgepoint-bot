@@ -35,6 +35,11 @@ export class BotBattlesRegistry {
         return true;
     }
 
+    /** Бот участвует в битве: она идёт или бот ждёт возврата в неё после выбывания. */
+    participates(battleId: string): boolean {
+        return this.active.has(battleId) || this.rejoinScheduled.has(battleId);
+    }
+
     isLeaveRequested(battleId: string): boolean {
         return this.leaveRequested.has(battleId);
     }

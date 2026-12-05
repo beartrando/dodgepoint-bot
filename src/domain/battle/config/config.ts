@@ -23,8 +23,6 @@ export const botPilotConfig = {
     aimMax: env("BOT_AIM_MAX", 0.5),
     /** Через сколько секунд выбывший бот возвращается в ту же арену. */
     rejoinDelay: env("BOT_REJOIN_DELAY", 3),
-    /** Сколько секунд подряд в битве не должно быть людей, чтобы бот ушёл сам. */
-    humanlessLeaveDelay: env("BOT_HUMANLESS_LEAVE_DELAY", 60),
     /** Как часто бот запрашивает свойства битвы, в которой он участвует. */
     propertiesPollInterval: env("BOT_PROPERTIES_POLL_INTERVAL", 1),
 };

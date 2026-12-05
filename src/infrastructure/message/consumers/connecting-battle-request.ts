@@ -3,30 +3,36 @@ import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import ConnectToBattleUseCase from "../../../application/use-cases/battle/connect-to-battle";
 import logger from "@shared/logger";
 
+/**
+ * Сообщение bot.connecting-request: matchmaking зовёт ботов в созданную битву
+ * (DODGEPOINT-14), по одному сообщению на slot. Без slot — бот 0.
+ */
+export type BotConnectingRequest = { battleId: string; slot?: number };
 
-/** Сообщение bot.connecting-request (orchestration, POST /battle/connectBot). */
-export type BotConnectingRequest = { battleId: string };
-
+/** Посадить в битву бота пула slot % размер пула. */
 export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConnectingRequest> {
     constructor(
-        private readonly connectToBattleUseCase: ConnectToBattleUseCase,
+        /** Вход в битву по каждому боту пула, индекс — slot. */
+        private readonly connectToBattle: ConnectToBattleUseCase[],
     ) {
     }
 
     async execute(topic: string, partition: number, message: BotConnectingRequest): Promise<void> {
         try {
-            if (!message?.battleId) {
+            if (!message?.battleId || !this.connectToBattle.length) {
                 return;
             }
-            void this.connectToBattleUseCase.execute(new BattleId(message.battleId));
+
+            const slot = Number.isInteger(message.slot) && message.slot! >= 0 ? message.slot! : 0;
+
+            void this.connectToBattle[slot % this.connectToBattle.length].execute(new BattleId(message.battleId));
         } catch (error) {
             logger.error(`[Kafka] Failed to process message`, {
-                rawValue: message.battleId,
+                rawValue: message?.battleId,
                 error,
             });
         }
     }
-
 }
 
 export default ConnectingBattleRequestConsumer;
