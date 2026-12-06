@@ -20,7 +20,14 @@ export class LeaveBattleRequestConsumer implements UseCaseInterface<BotLeaveRequ
     ) {
     }
 
-    async execute(topic: string, partition: number, message: BotLeaveRequest): Promise<void> {
+    async execute(topic: string, partition: number, messages: BotLeaveRequest[]): Promise<void> {
+        // по порядку: ошибка одного сообщения логируется и не мешает остальным
+        for (const message of messages) {
+            await this.handle(message);
+        }
+    }
+
+    private async handle(message: BotLeaveRequest): Promise<void> {
         try {
             if (!message?.battleId) {
                 return;

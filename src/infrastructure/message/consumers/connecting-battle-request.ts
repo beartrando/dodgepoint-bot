@@ -17,7 +17,14 @@ export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConn
     ) {
     }
 
-    async execute(topic: string, partition: number, message: BotConnectingRequest): Promise<void> {
+    async execute(topic: string, partition: number, messages: BotConnectingRequest[]): Promise<void> {
+        // по порядку: ошибка одного сообщения логируется и не мешает остальным
+        for (const message of messages) {
+            await this.handle(message);
+        }
+    }
+
+    private async handle(message: BotConnectingRequest): Promise<void> {
         try {
             if (!message?.battleId || !this.connectToBattle.length) {
                 return;

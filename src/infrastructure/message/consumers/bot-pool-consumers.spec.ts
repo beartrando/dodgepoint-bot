@@ -15,9 +15,8 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
         const bots = pool(10);
         const consumer = new ConnectingBattleRequestConsumer(bots as unknown as ConnectToBattleUseCase[]);
 
-        for (let slot = 0; slot < 10; slot++) {
-            await consumer.execute("t", 0, {battleId: "b1", slot});
-        }
+        // одна пачка Kafka на 10 slot'ов
+        await consumer.execute("t", 0, Array.from({length: 10}, (_, slot) => ({battleId: "b1", slot})));
 
         bots.forEach(bot => {
             expect(bot.execute).toHaveBeenCalledTimes(1);
@@ -29,8 +28,7 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
         const bots = pool(3);
         const consumer = new ConnectingBattleRequestConsumer(bots as unknown as ConnectToBattleUseCase[]);
 
-        await consumer.execute("t", 0, {battleId: "b1", slot: 4});
-        await consumer.execute("t", 0, {battleId: "b2"});
+        await consumer.execute("t", 0, [{battleId: "b1", slot: 4}, {battleId: "b2"}]);
 
         expect(bots[1].execute).toHaveBeenCalledTimes(1);
         expect(bots[0].execute.mock.calls[0][0].value).toBe("b2");
@@ -41,8 +39,19 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
         const bots = pool(10);
         const consumer = new LeaveBattleRequestConsumer(bots as unknown as LeaveBattleUseCase[]);
 
-        await consumer.execute("t", 0, {battleId: "b1"});
+        await consumer.execute("t", 0, [{battleId: "b1"}]);
 
         bots.forEach(bot => expect(bot.execute.mock.calls[0][0].value).toBe("b1"));
+    });
+
+    it("пачка: битое сообщение не мешает остальным", async () => {
+        const bots = pool(2);
+        const consumer = new LeaveBattleRequestConsumer(bots as unknown as LeaveBattleUseCase[]);
+
+        await consumer.execute("t", 0, [{battleId: ""}, {battleId: "bad id"}, {battleId: "b2"}]);
+
+        bots.forEach(bot => {
+            expect(bot.execute.mock.calls.map(c => c[0].value)).toContain("b2");
+        });
     });
 });
