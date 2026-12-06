@@ -4,7 +4,8 @@ import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import BattleIntent from "../../../domain/battle/value-objects/battle-intent.vo";
 
 export class BattleMoveProtoMapper {
-    static toProto(battleId: BattleId, intent: BattleIntent): streamingProto.BattleMove {
+    /** seq — номер пакета в рамках битвы (1, 2, 3, …); 0 — не нумерован. */
+    static toProto(battleId: BattleId, intent: BattleIntent, seq: number = 0): streamingProto.BattleMove {
         return streamingProto.BattleMove.create({
             battleId: battleId.value,
             intent: battleProto.BattleIntent.create({
@@ -13,6 +14,7 @@ export class BattleMoveProtoMapper {
                 switchTarget: battleProto.TargetSwitch.TARGET_SWITCH_NONE,
                 fire: intent.fire,
             }),
+            seq,
         });
     }
 }
