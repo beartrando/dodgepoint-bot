@@ -39,6 +39,7 @@
     "@grpc/grpc-js": "^1.14.3",
     "@prisma/client": "^6.19.3",
     "@shared/grpc-client-manager": "workspace:*",
+    "@shared/grpc-server": "workspace:*",
     "@shared/kafka-manager": "workspace:*",
     "@shared/pg-boss-manager": "workspace:*",
     "@shared/logger": "workspace:*",
