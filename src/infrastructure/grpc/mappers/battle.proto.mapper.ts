@@ -26,6 +26,7 @@ export class BattleProtoMapper {
             playerIds: battle.participants.map(p => new ProfileId(p.profileId)),
             mapWidth: map?.width ?? 0,
             mapHeight: map?.height ?? 0,
+            arenaRadius: battle.arenaRadius ?? 0,
             participants: battle.participants.map(p => ({
                 id: new ProfileId(p.profileId),
                 state: participantState(p.state),

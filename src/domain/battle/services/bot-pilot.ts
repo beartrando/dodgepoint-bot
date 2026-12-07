@@ -66,7 +66,8 @@ export class BotPilot {
 
     /**
      * У стены направление разворачивается к центру арены. Арена круглая:
-     * вписанный в mapWidth × mapHeight круг; «у стены» — ближе wallMargin к окружности.
+     * вписанный в mapWidth × mapHeight круг, стена — на текущем радиусе arenaRadius
+     * (арена сужается); «у стены» — ближе wallMargin к окружности.
      */
     private avoidWalls(battle: BattleEntity, position: Vec2, heading: Vec2): Vec2 {
         if (!battle.mapWidth || !battle.mapHeight) {
@@ -74,7 +75,8 @@ export class BotPilot {
         }
 
         const center = new Vec2(battle.mapWidth / 2, battle.mapHeight / 2);
-        const radius = Math.min(battle.mapWidth, battle.mapHeight) / 2;
+        const fullRadius = Math.min(battle.mapWidth, battle.mapHeight) / 2;
+        const radius = battle.arenaRadius > 0 ? Math.min(battle.arenaRadius, fullRadius) : fullRadius;
         const toCenter = center.sub(position);
 
         if (toCenter.length() < radius - this.config.wallMargin) {

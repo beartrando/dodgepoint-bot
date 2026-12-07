@@ -18,6 +18,8 @@ export type BattleEntityProps = {
     playerIds?: ProfileId[];
     mapWidth?: number;
     mapHeight?: number;
+    /** Текущий радиус стены (арена сужается, DODGEPOINT-34); 0 — полный круг карты. */
+    arenaRadius?: number;
     participants?: BattleParticipantView[];
 };
 
@@ -33,6 +35,7 @@ export class BattleEntity {
         readonly mapWidth: number,
         readonly mapHeight: number,
         readonly participants: BattleParticipantView[],
+        readonly arenaRadius: number = 0,
     ) {
     }
 
@@ -44,6 +47,7 @@ export class BattleEntity {
             props.mapWidth ?? 0,
             props.mapHeight ?? 0,
             props.participants ?? [],
+            props.arenaRadius ?? 0,
         );
     }
 

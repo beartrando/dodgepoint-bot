@@ -11,13 +11,14 @@ import botPilotConfig from "../config/config";
 const ME = new ProfileId("bot");
 const NOW = new Date("2026-01-01T00:00:00.000Z");
 
-const battle = (position: Vec2, state = ParticipantStateEnum.Active): BattleEntity => BattleEntity.create({
+const battle = (position: Vec2, state = ParticipantStateEnum.Active, arenaRadius = 0): BattleEntity => BattleEntity.create({
     id: new BattleId("b1"),
     status: new BattleStatus(BattleStatusEnum.Started),
     playerIds: [ME],
     mapWidth: 2000,
     mapHeight: 2000,
     participants: [{id: ME, state, position}],
+    arenaRadius,
 });
 
 describe("BotPilot", () => {
@@ -43,6 +44,14 @@ describe("BotPilot", () => {
 
         expect(intent.move.x).toBeCloseTo(Math.SQRT1_2, 5);
         expect(intent.move.y).toBeCloseTo(Math.SQRT1_2, 5);
+    });
+
+    it("сузившаяся арена (DODGEPOINT-34): разворачивается у текущей стены, а не у края карты", () => {
+        const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
+        // (1000, 1450): до центра 450 — у стены радиуса 500, хотя до края карты далеко.
+        const intent = pilot.decide(battle(new Vec2(1000, 1450), ParticipantStateEnum.Active, 500), ME, NOW)!;
+
+        expect(intent.move.y).toBeCloseTo(-1, 5);
     });
 
     it("does nothing when the bot is not active", () => {
