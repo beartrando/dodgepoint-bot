@@ -59,4 +59,21 @@ describe("BotPilot", () => {
 
         expect(pilot.decide(battle(new Vec2(1000, 1000), ParticipantStateEnum.Eliminated), ME, NOW)).toBeNull();
     });
+
+    it("DODGEPOINT-37: заряжает способность правым стиком вверх или вниз с силой 0.5..1", () => {
+        // next(): направление и интервал нового состояния, разворот — направление, прицел,
+        // затем заряд (< chargeChance), сила, слот.
+        const values = [0, 0, 0, 0, 0.1, 0.9, 0.2];
+        const pilot = new BotPilot({next: () => values.shift() ?? 0.2}, {...botPilotConfig, chargeChance: 0.5, turnIntervalMin: 0, turnIntervalMax: 0});
+        const intent = pilot.decide(battle(new Vec2(1000, 1000)), ME, NOW)!;
+
+        expect(Math.abs(intent.aimY)).toBeGreaterThanOrEqual(0.5);
+        expect(Math.abs(intent.aimY)).toBeLessThanOrEqual(1);
+    });
+
+    it("DODGEPOINT-37: при chargeChance = 0 способности не заряжает", () => {
+        const pilot = new BotPilot({next: () => 0.3}, {...botPilotConfig, chargeChance: 0, turnIntervalMin: 0, turnIntervalMax: 0});
+
+        expect(pilot.decide(battle(new Vec2(1000, 1000)), ME, NOW)!.aimY).toBe(0);
+    });
 });

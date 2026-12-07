@@ -10,9 +10,7 @@ export class BattleMoveProtoMapper {
             battleId: battleId.value,
             intent: battleProto.BattleIntent.create({
                 move: battleProto.Vec2.create({x: intent.move.x, y: intent.move.y}),
-                aim: battleProto.Vec2.create({x: intent.aimX, y: 0}),
-                switchTarget: battleProto.TargetSwitch.TARGET_SWITCH_NONE,
-                fire: intent.fire,
+                aim: battleProto.Vec2.create({x: intent.aimX, y: intent.aimY}),
             }),
             seq,
         });

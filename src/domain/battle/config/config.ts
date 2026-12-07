@@ -17,9 +17,9 @@ export const botPilotConfig = {
     turnIntervalMax: env("BOT_TURN_INTERVAL_MAX", 3),
     /** Ближе этого расстояния к стене бот разворачивается к центру арены. */
     wallMargin: env("BOT_WALL_MARGIN", 150),
-    /** Вероятность дополнительного выстрела в каждом намерении. */
-    fireChance: env("BOT_FIRE_CHANCE", 0.1),
-    /** Максимальное боковое смещение прицела, |aim.x| ≤ aimMax. */
+    /** Вероятность, что на очередном развороте бот заряжает способность правым стиком. */
+    chargeChance: env("BOT_CHARGE_CHANCE", 0.5),
+    /** Максимальный поворот выстрела, доля от предельного угла: |aim.x| ≤ aimMax. */
     aimMax: env("BOT_AIM_MAX", 0.5),
     /** Через сколько секунд выбывший бот возвращается в ту же арену. */
     rejoinDelay: env("BOT_REJOIN_DELAY", 3),

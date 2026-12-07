@@ -9,13 +9,16 @@ import {BotPilotConfig} from "../config/config";
 type PilotState = {
     heading: Vec2;
     aimX: number;
+    aimY: number;
     nextTurnAt: number;
 };
 
 /**
  * Простое поведение бота: случайное направление движения, которое меняется
  * раз в turnIntervalMin–turnIntervalMax секунд; у стены — разворот к центру арены.
- * Стреляет сервер автоогнём; бот иногда добавляет дополнительный выстрел.
+ * Стреляет сервер автоогнём; с каждым разворотом бот поворачивает прицел и с
+ * вероятностью chargeChance заряжает одну из способностей правым стиком
+ * (DODGEPOINT-37): вверх или вниз, с силой 0.5..1.
  */
 export class BotPilot {
     private readonly states = new Map<string, PilotState>();
@@ -39,6 +42,7 @@ export class BotPilot {
         if (now.getTime() >= state.nextTurnAt) {
             state.heading = this.randomDirection();
             state.aimX = (this.random.next() * 2 - 1) * this.config.aimMax;
+            state.aimY = this.chargeAxis();
             state.nextTurnAt = now.getTime() + this.turnInterval();
         }
 
@@ -46,7 +50,7 @@ export class BotPilot {
 
         state.heading = heading;
 
-        return BattleIntent.create(heading, state.aimX, this.random.next() < this.config.fireChance);
+        return BattleIntent.create(heading, state.aimX, state.aimY);
     }
 
     forget(battleId: string): void {
@@ -57,7 +61,7 @@ export class BotPilot {
         let state = this.states.get(battleId);
 
         if (!state) {
-            state = {heading: this.randomDirection(), aimX: 0, nextTurnAt: now.getTime() + this.turnInterval()};
+            state = {heading: this.randomDirection(), aimX: 0, aimY: 0, nextTurnAt: now.getTime() + this.turnInterval()};
             this.states.set(battleId, state);
         }
 
@@ -86,6 +90,17 @@ export class BotPilot {
         const direction = toCenter.normalize();
 
         return direction.isZero() ? heading : direction;
+    }
+
+    /** Заряд способности: 0 — не заряжать; иначе ±(0.5..1), знак — слот. */
+    private chargeAxis(): number {
+        if (this.random.next() >= this.config.chargeChance) {
+            return 0;
+        }
+
+        const strength = 0.5 + this.random.next() * 0.5;
+
+        return this.random.next() < 0.5 ? strength : -strength;
     }
 
     private randomDirection(): Vec2 {
