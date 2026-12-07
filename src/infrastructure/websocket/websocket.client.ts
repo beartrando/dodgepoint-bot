@@ -1,7 +1,7 @@
 import WebSocket from "ws";
 import * as streamingProto from "../../contracts/proto/streaming";
 import logger from "@shared/logger";
-import {injectTraceparent, SpanKind, withSpan} from "@shared/otel";
+import {injectTraceparent, LOW_PRIORITY, SpanKind, withSpan} from "@shared/otel";
 import WebsocketClientConfig from "./types/websocket-client-config";
 import WebsocketClientHandlerInterface from "./interfaces/websocket-client-handler.interface";
 import AuthService from "../auth/service";
@@ -55,7 +55,8 @@ class WebsocketClient {
         const profileEntity = await this.profileService.fetchProfile();
         const profileId = profileEntity.id;
 
-        const url = `ws://${this.websocketClientConfig.sererUrl}${BATTLE_WS_ROUTE}?token=${accessToken.value}&profileId=${profileId.value}`;
+        // client=bot — тип клиента для метрик streaming (DODGEPOINT-31).
+        const url = `ws://${this.websocketClientConfig.sererUrl}${BATTLE_WS_ROUTE}?token=${accessToken.value}&profileId=${profileId.value}&client=bot`;
 
         return new Promise((resolve, reject) => {
             this.ws = new WebSocket(url);
@@ -115,7 +116,13 @@ class WebsocketClient {
         }
 
         if (message.move) {
-            message.move.seq = ++this.moveSeq;
+            // Пакеты бота нумерует BattlePilotStepUseCase — в рамках битвы, как ждёт engine
+            // (DODGEPOINT-31: общий счётчик соединения при нескольких битвах давал разрывы
+            // seq в каждой и раздувал engine.move.missed). Счётчик соединения — только
+            // для пакетов без номера.
+            if (!message.move.seq) {
+                message.move.seq = ++this.moveSeq;
+            }
             this.metrics?.moveSent();
         }
 
@@ -132,7 +139,11 @@ class WebsocketClient {
             },
             {
                 kind: SpanKind.PRODUCER,
-                attributes: {'messaging.system': 'websocket'},
+                attributes: {
+                    'messaging.system': 'websocket',
+                    // Намерения (10/с на бота) и ping — в трейсы выборочно (DODGEPOINT-31).
+                    ...(message.move || message.ping ? LOW_PRIORITY : {}),
+                },
             },
         );
     };

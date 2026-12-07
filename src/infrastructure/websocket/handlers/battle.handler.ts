@@ -4,7 +4,7 @@ import * as battleProto from "../../../contracts/proto/battle";
 
 import logger from "@shared/logger";
 import {type MessageLogger} from "@shared/persistent-logger";
-import {runWithTraceparent, SpanKind, withSpan} from "@shared/otel";
+import {LOW_PRIORITY, runWithTraceparent, SpanKind, withSpan} from "@shared/otel";
 import WebsocketClientHandlerInterface from "../interfaces/websocket-client-handler.interface";
 import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
 import BattleUpdtedUseCaseInterface from "./battle-updted-use-case-interface";
@@ -65,7 +65,11 @@ export class BattleHandler implements WebsocketClientHandlerInterface {
                 },
                 {
                     kind: SpanKind.CONSUMER,
-                    attributes: {'messaging.system': 'websocket'},
+                    attributes: {
+                        'messaging.system': 'websocket',
+                        // Снимки шагов симуляции (20/с на бота) — в трейсы выборочно (DODGEPOINT-31).
+                        ...(message.battle && !message.start ? LOW_PRIORITY : {}),
+                    },
                 },
             ),
         );
