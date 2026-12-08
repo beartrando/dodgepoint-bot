@@ -35,6 +35,7 @@ describe("LeaveBattleUseCase", () => {
             registry,
             new BotPilot({next: () => 0.5}, botPilotConfig),
             poll,
+            {fetchProfile: async () => ({id: new ProfileId("me")})} as never,
         );
     });
 
@@ -58,6 +59,20 @@ describe("LeaveBattleUseCase", () => {
 
         expect(enqueue).toHaveBeenCalledTimes(1);
         expect(registry.isRejoinScheduled("b1")).toBe(false);
+    });
+
+    it("DODGEPOINT-39: команда конкретному боту — выходит он, другой бот её игнорирует", async () => {
+        registry.update(started());
+
+        await useCase.execute(B1, "other");
+
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(registry.isBusy()).toBe(true);
+
+        await useCase.execute(B1, "me");
+
+        expect(enqueue).toHaveBeenCalledTimes(1);
+        expect(registry.isBusy()).toBe(false); // свободен — пойдёт в новую битву
     });
 
     it("бот в битве не участвует — команда игнорируется", async () => {

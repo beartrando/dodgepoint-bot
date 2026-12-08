@@ -76,4 +76,21 @@ describe("BotPilot", () => {
 
         expect(pilot.decide(battle(new Vec2(1000, 1000)), ME, NOW)!.aimY).toBe(0);
     });
+
+    it("DODGEPOINT-38: касаясь лутбокса с оружием, берёт его тапом; не касаясь — нет", () => {
+        const withWeapon = (at: Vec2) => BattleEntity.create({
+            id: new BattleId("b1"),
+            status: new BattleStatus(BattleStatusEnum.Started),
+            playerIds: [ME],
+            mapWidth: 2000,
+            mapHeight: 2000,
+            participants: [{id: ME, state: ParticipantStateEnum.Active, position: new Vec2(1000, 1000), radius: 18}],
+            weaponPickups: [{position: at, radius: 14}],
+        });
+        const pilot = new BotPilot({next: () => 0.1}, {...botPilotConfig, pickChance: 0.3});
+
+        expect(pilot.decide(withWeapon(new Vec2(1020, 1000)), ME, NOW)!.pick).toBe(true);
+        expect(pilot.decide(withWeapon(new Vec2(1100, 1000)), ME, NOW)!.pick).toBe(false);
+        expect(new BotPilot({next: () => 0.1}, {...botPilotConfig, pickChance: 0}).decide(withWeapon(new Vec2(1020, 1000)), ME, NOW)!.pick).toBe(false);
+    });
 });

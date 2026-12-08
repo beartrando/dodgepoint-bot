@@ -64,6 +64,14 @@ export class BotBattlesRegistry {
         return this.rejoinScheduled.has(battleId);
     }
 
+    /**
+     * Бот занят (DODGEPOINT-39): играет в битве или ждёт возврата в неё. Бот пула
+     * одновременно только в одной битве — занятый на приглашения не откликается.
+     */
+    isBusy(): boolean {
+        return this.active.size > 0 || this.rejoinScheduled.size > 0;
+    }
+
     battles(): BattleEntity[] {
         return [...this.active.values()];
     }

@@ -8,7 +8,10 @@ jest.mock("@shared/logger", () => ({
     default: {log: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn()},
 }));
 
-const pool = (size: number) => Array.from({length: size}, () => ({execute: jest.fn().mockResolvedValue(undefined)}));
+const pool = (size: number) => Array.from({length: size}, () => ({
+    execute: jest.fn().mockResolvedValue(undefined),
+    invite: jest.fn().mockResolvedValue(true),
+}));
 
 describe("пул ботов: bot.connecting-request и bot.leave-request", () => {
     it("slot сажает в битву своего бота", async () => {
@@ -19,8 +22,8 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
         await consumer.execute("t", 0, Array.from({length: 10}, (_, slot) => ({battleId: "b1", slot})));
 
         bots.forEach(bot => {
-            expect(bot.execute).toHaveBeenCalledTimes(1);
-            expect(bot.execute.mock.calls[0][0].value).toBe("b1");
+            expect(bot.invite).toHaveBeenCalledTimes(1);
+            expect(bot.invite.mock.calls[0][0].value).toBe("b1");
         });
     });
 
@@ -30,9 +33,9 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
 
         await consumer.execute("t", 0, [{battleId: "b1", slot: 4}, {battleId: "b2"}]);
 
-        expect(bots[1].execute).toHaveBeenCalledTimes(1);
-        expect(bots[0].execute.mock.calls[0][0].value).toBe("b2");
-        expect(bots[2].execute).not.toHaveBeenCalled();
+        expect(bots[1].invite).toHaveBeenCalledTimes(1);
+        expect(bots[0].invite.mock.calls[0][0].value).toBe("b2");
+        expect(bots[2].invite).not.toHaveBeenCalled();
     });
 
     it("команда выйти уходит всем ботам пула", async () => {
@@ -41,7 +44,19 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
 
         await consumer.execute("t", 0, [{battleId: "b1"}]);
 
-        bots.forEach(bot => expect(bot.execute.mock.calls[0][0].value).toBe("b1"));
+        bots.forEach(bot => {
+            expect(bot.execute.mock.calls[0][0].value).toBe("b1");
+            expect(bot.execute.mock.calls[0][1]).toBeUndefined();
+        });
+    });
+
+    it("DODGEPOINT-39: команда с profileId передаётся ботам — выйдет только этот", async () => {
+        const bots = pool(2);
+        const consumer = new LeaveBattleRequestConsumer(bots as unknown as LeaveBattleUseCase[]);
+
+        await consumer.execute("t", 0, [{battleId: "b1", profileId: "p7"}]);
+
+        bots.forEach(bot => expect(bot.execute.mock.calls[0][1]).toBe("p7"));
     });
 
     it("пачка: битое сообщение не мешает остальным", async () => {

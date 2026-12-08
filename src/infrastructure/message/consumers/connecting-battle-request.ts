@@ -9,7 +9,10 @@ import logger from "@shared/logger";
  */
 export type BotConnectingRequest = { battleId: string; slot?: number };
 
-/** Посадить в битву бота пула slot % размер пула. */
+/**
+ * Позвать в битву бота пула slot % размер пула. Идёт, только если свободен
+ * (DODGEPOINT-39): бот одновременно в одной битве, в новую заходят все свободные.
+ */
 export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConnectingRequest> {
     constructor(
         /** Вход в битву по каждому боту пула, индекс — slot. */
@@ -32,7 +35,7 @@ export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConn
 
             const slot = Number.isInteger(message.slot) && message.slot! >= 0 ? message.slot! : 0;
 
-            void this.connectToBattle[slot % this.connectToBattle.length].execute(new BattleId(message.battleId));
+            await this.connectToBattle[slot % this.connectToBattle.length].invite(new BattleId(message.battleId));
         } catch (error) {
             logger.error(`[Kafka] Failed to process message`, {
                 rawValue: message?.battleId,

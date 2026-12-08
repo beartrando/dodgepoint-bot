@@ -4,6 +4,7 @@ import BotBattlesRegistry from "../../battle/bot-battles.registry";
 import BotPilot from "../../../domain/battle/services/bot-pilot";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import BattlePropertiesPollUseCase from "./battle-properties-poll";
+import ProfileService from "../../../infrastructure/profile/service";
 
 /**
  * Бот выходит из битвы (leave по WebSocket) — по команде matchmaking
@@ -18,11 +19,25 @@ export class LeaveBattleUseCase {
         private readonly registry: BotBattlesRegistry,
         private readonly pilot: BotPilot,
         private readonly propertiesPoll: BattlePropertiesPollUseCase,
+        private readonly profileService?: Pick<ProfileService, "fetchProfile">,
     ) {
     }
 
-    async execute(battleId: BattleId): Promise<void> {
-        if (!this.registry.participates(battleId.value) || !this.registry.markLeaveRequested(battleId.value)) {
+    /** [profileId] — команда только этому боту (DODGEPOINT-39); остальные её игнорируют. */
+    async execute(battleId: BattleId, profileId?: string): Promise<void> {
+        if (!this.registry.participates(battleId.value)) {
+            return;
+        }
+
+        if (profileId !== undefined) {
+            const me = await this.profileService?.fetchProfile().catch(() => null);
+
+            if (me?.id.value !== profileId) {
+                return;
+            }
+        }
+
+        if (!this.registry.markLeaveRequested(battleId.value)) {
             return;
         }
 

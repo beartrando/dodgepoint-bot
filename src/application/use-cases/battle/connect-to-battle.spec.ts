@@ -10,7 +10,7 @@ const CONFIG: ConnectToBattleConfig = {retryInterval: 1, maxStartRejections: 3, 
 
 const props = (status: battleProto.BattleStatus, id = "b1", map?: object) => ({properties: {id, status, map}});
 
-function build(initResponses: object[]) {
+function build(initResponses: object[], playing = () => false, now = () => 0) {
     const scheduled: Array<() => void> = [];
     const http = {
         post: jest.fn(async (uri: string) => (uri === "battle/init" ? initResponses.shift() : {})),
@@ -27,6 +27,8 @@ function build(initResponses: object[]) {
         CONFIG,
         undefined,
         callback => scheduled.push(callback),
+        playing,
+        now,
     );
 
     const run = async () => {
@@ -42,6 +44,33 @@ function build(initResponses: object[]) {
 
     return {useCase, scheduled, http, run, starts, inits, leaves};
 }
+
+describe("ConnectToBattleUseCase: бот пула только в одной битве (DODGEPOINT-39)", () => {
+    it("свободный идёт по приглашению; пока входит, играет или только что вошёл — нет", async () => {
+        let playing = false;
+        let now = 0;
+        const {useCase, inits} = build(
+            [props(battleProto.BattleStatus.STARTED), props(battleProto.BattleStatus.STARTED, "b2")],
+            () => playing,
+            () => now,
+        );
+
+        expect(await useCase.invite(B1)).toBe(true);
+        await new Promise(resolve => setImmediate(resolve));
+        expect(await useCase.invite(new BattleId("b2"))).toBe(false); // входит в b1
+
+        await useCase.startResult("b1", true);
+        expect(await useCase.invite(new BattleId("b2"))).toBe(false); // только что вошёл, снимка ещё нет
+
+        now = ConnectToBattleUseCase.JOIN_GRACE_MS;
+        playing = true;
+        expect(await useCase.invite(new BattleId("b2"))).toBe(false); // играет
+
+        playing = false; // вышел (уступил место) или битва закончилась
+        expect(await useCase.invite(new BattleId("b2"))).toBe(true);
+        expect(inits()).toBe(2);
+    });
+});
 
 describe("ConnectToBattleUseCase", () => {
     it("битва сформирована — по WebSocket уходит start; принят — карта из свойств", async () => {

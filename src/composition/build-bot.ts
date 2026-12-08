@@ -71,6 +71,8 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
         websocketSendEventTopic,
         defaultConnectToBattleConfig,
         messageLogger,
+        undefined,
+        () => registry.isBusy(),
     );
 
     // Свойства битвы, пока бот в ней (как у фронта)
@@ -80,7 +82,7 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
     );
 
     // Выход по команде matchmaking (bot.leave-request)
-    const leaveBattle = new LeaveBattleUseCase(jobService, websocketSendEventTopic, registry, pilot, propertiesPoll);
+    const leaveBattle = new LeaveBattleUseCase(jobService, websocketSendEventTopic, registry, pilot, propertiesPoll, profileService);
 
     const battleUpdated = new BattleUpdatedUseCase(
         profileService,

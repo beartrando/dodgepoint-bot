@@ -18,7 +18,8 @@ type PilotState = {
  * раз в turnIntervalMin–turnIntervalMax секунд; у стены — разворот к центру арены.
  * Стреляет сервер автоогнём; с каждым разворотом бот поворачивает прицел и с
  * вероятностью chargeChance заряжает одну из способностей правым стиком
- * (DODGEPOINT-37): вверх или вниз, с силой 0.5..1.
+ * (DODGEPOINT-37): вверх или вниз, с силой 0.5..1. Касаясь лутбокса с оружием,
+ * берёт его тапом с вероятностью pickChance на каждом намерении (DODGEPOINT-38).
  */
 export class BotPilot {
     private readonly states = new Map<string, PilotState>();
@@ -50,7 +51,7 @@ export class BotPilot {
 
         state.heading = heading;
 
-        return BattleIntent.create(heading, state.aimX, state.aimY);
+        return BattleIntent.create(heading, state.aimX, state.aimY, this.wantsPick(battle, self.position, self.radius ?? 0));
     }
 
     forget(battleId: string): void {
@@ -90,6 +91,13 @@ export class BotPilot {
         const direction = toCenter.normalize();
 
         return direction.isZero() ? heading : direction;
+    }
+
+    /** Касается лутбокса с оружием и решил взять. */
+    private wantsPick(battle: BattleEntity, position: Vec2, radius: number): boolean {
+        const touching = battle.weaponPickups.some(p => p.position.sub(position).length() <= p.radius + radius);
+
+        return touching && this.random.next() < this.config.pickChance;
     }
 
     /** Заряд способности: 0 — не заряжать; иначе ±(0.5..1), знак — слот. */

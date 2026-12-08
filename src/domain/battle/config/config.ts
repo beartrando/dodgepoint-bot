@@ -19,6 +19,8 @@ export const botPilotConfig = {
     wallMargin: env("BOT_WALL_MARGIN", 150),
     /** Вероятность, что на очередном развороте бот заряжает способность правым стиком. */
     chargeChance: env("BOT_CHARGE_CHANCE", 0.5),
+    /** Вероятность на каждом намерении, что бот, касаясь лутбокса с оружием, берёт его (DODGEPOINT-38). */
+    pickChance: env("BOT_PICK_CHANCE", 0.3),
     /** Максимальный поворот выстрела, доля от предельного угла: |aim.x| ≤ aimMax. */
     aimMax: env("BOT_AIM_MAX", 0.5),
     /** Через сколько секунд выбывший бот возвращается в ту же арену. */

@@ -62,8 +62,15 @@ type ConnectAttempt = { queuePolls: number; rejections: number; inits: number };
  * Карта арены берётся из свойств битвы: в BattleObject её нет.
  */
 export class ConnectToBattleUseCase {
+    /**
+     * Сколько мс после принятого BattleStart бот считается занятым, пока не пришёл
+     * первый снимок битвы (тогда занятость видна по registry).
+     */
+    static readonly JOIN_GRACE_MS = 5000;
+
     private readonly attempts = new Map<string, ConnectAttempt>();
     private readonly maps = new Map<string, BattleMapSize>();
+    private joinedAt = -Infinity;
 
     constructor(
         private readonly httpClient: HttpClient,
@@ -73,7 +80,30 @@ export class ConnectToBattleUseCase {
         private readonly config: ConnectToBattleConfig = defaultConnectToBattleConfig,
         private readonly messageLogger?: MessageLogger,
         private readonly schedule: ConnectScheduler = defaultScheduler,
+        /** Бот уже в битве или ждёт возврата в неё (registry). */
+        private readonly isPlaying: () => boolean = () => false,
+        private readonly now: () => number = Date.now,
     ) {
+    }
+
+    /** Свободен (DODGEPOINT-39): не входит в битву, не играет и не ждёт возврата. */
+    isFree(): boolean {
+        return this.attempts.size === 0
+            && !this.isPlaying()
+            && this.now() - this.joinedAt >= ConnectToBattleUseCase.JOIN_GRACE_MS;
+    }
+
+    /**
+     * Приглашение matchmaking (bot.connecting-request) в новую битву: идёт только
+     * свободный бот. true — пошёл.
+     */
+    async invite(battleId: BattleId): Promise<boolean> {
+        if (!this.isFree()) {
+            return false;
+        }
+
+        void this.execute(battleId);
+        return true;
     }
 
     async execute(battleId: BattleId): Promise<void> {
@@ -138,6 +168,7 @@ export class ConnectToBattleUseCase {
 
         if (accepted) {
             this.attempts.delete(battleId);
+            this.joinedAt = this.now();
 
             if (!this.maps.has(battleId)) {
                 await this.properties(battleId);

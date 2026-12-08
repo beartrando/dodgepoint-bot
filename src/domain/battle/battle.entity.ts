@@ -10,6 +10,14 @@ export type BattleParticipantView = {
     id: ProfileId;
     state: ParticipantStateEnum;
     position: Vec2;
+    /** Хитбокс; нет — 0. */
+    radius?: number;
+};
+
+/** Лутбокс с оружием (DODGEPOINT-38): подбирается тапом, когда бот его касается. */
+export type WeaponPickupView = {
+    position: Vec2;
+    radius: number;
 };
 
 export type BattleEntityProps = {
@@ -21,6 +29,7 @@ export type BattleEntityProps = {
     /** Текущий радиус стены (арена сужается, DODGEPOINT-34); 0 — полный круг карты. */
     arenaRadius?: number;
     participants?: BattleParticipantView[];
+    weaponPickups?: WeaponPickupView[];
 };
 
 /**
@@ -36,6 +45,7 @@ export class BattleEntity {
         readonly mapHeight: number,
         readonly participants: BattleParticipantView[],
         readonly arenaRadius: number = 0,
+        readonly weaponPickups: WeaponPickupView[] = [],
     ) {
     }
 
@@ -48,6 +58,7 @@ export class BattleEntity {
             props.mapHeight ?? 0,
             props.participants ?? [],
             props.arenaRadius ?? 0,
+            props.weaponPickups ?? [],
         );
     }
 

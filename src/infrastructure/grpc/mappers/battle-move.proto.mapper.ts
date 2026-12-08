@@ -11,6 +11,7 @@ export class BattleMoveProtoMapper {
             intent: battleProto.BattleIntent.create({
                 move: battleProto.Vec2.create({x: intent.move.x, y: intent.move.y}),
                 aim: battleProto.Vec2.create({x: intent.aimX, y: intent.aimY}),
+                pick: intent.pick,
             }),
             seq,
         });

@@ -31,7 +31,11 @@ export class BattleProtoMapper {
                 id: new ProfileId(p.profileId),
                 state: participantState(p.state),
                 position: new Vec2(p.position?.x ?? 0, p.position?.y ?? 0),
+                radius: p.radius ?? 0,
             })),
+            weaponPickups: battle.pickups
+                .filter(p => (p.weapon ?? battleProto.WeaponPattern.WEAPON_PATTERN_UNKNOWN) !== battleProto.WeaponPattern.WEAPON_PATTERN_UNKNOWN)
+                .map(p => ({position: new Vec2(p.position?.x ?? 0, p.position?.y ?? 0), radius: p.radius ?? 0})),
         });
     }
 }
