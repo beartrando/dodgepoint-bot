@@ -10,8 +10,9 @@ import logger from "@shared/logger";
 export type BotConnectingRequest = { battleId: string; slot?: number };
 
 /**
- * Позвать в битву бота пула slot % размер пула. Идёт, только если свободен
- * (DODGEPOINT-39): бот одновременно в одной битве, в новую заходят все свободные.
+ * Позвать в битву одного свободного бота пула: перебор начинается с slot % размер пула,
+ * занятые пропускаются (TASK-2). Бот одновременно в одной битве (DODGEPOINT-39);
+ * свободных нет — приглашение пропадает.
  */
 export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConnectingRequest> {
     constructor(
@@ -35,7 +36,16 @@ export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConn
 
             const slot = Number.isInteger(message.slot) && message.slot! >= 0 ? message.slot! : 0;
 
-            await this.connectToBattle[slot % this.connectToBattle.length].invite(new BattleId(message.battleId));
+            const battleId = new BattleId(message.battleId);
+            const size = this.connectToBattle.length;
+
+            for (let i = 0; i < size; i++) {
+                if (await this.connectToBattle[(slot + i) % size].invite(battleId)) {
+                    return;
+                }
+            }
+
+            logger.warn({battleId: battleId.value, slot}, "no free bot in pool");
         } catch (error) {
             logger.error(`[Kafka] Failed to process message`, {
                 rawValue: message?.battleId,

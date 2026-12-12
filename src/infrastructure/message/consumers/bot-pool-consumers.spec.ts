@@ -38,6 +38,19 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
         expect(bots[2].invite).not.toHaveBeenCalled();
     });
 
+    it("TASK-2: занятые боты пропускаются — идёт следующий свободный", async () => {
+        const bots = pool(30);
+        bots.slice(0, 10).forEach(bot => bot.invite.mockResolvedValue(false)); // первые 10 в другой битве
+        const free = bots.slice(10);
+        free.forEach(bot => bot.invite.mockResolvedValueOnce(true).mockResolvedValue(false));
+        const consumer = new ConnectingBattleRequestConsumer(bots as unknown as ConnectToBattleUseCase[]);
+
+        await consumer.execute("t", 0, Array.from({length: 10}, (_, slot) => ({battleId: "b2", slot})));
+
+        const accepted = await Promise.all(free.map(async bot => (await bot.invite.mock.results[0]?.value) === true));
+        expect(accepted.filter(Boolean)).toHaveLength(10);
+    });
+
     it("команда выйти уходит всем ботам пула", async () => {
         const bots = pool(10);
         const consumer = new LeaveBattleRequestConsumer(bots as unknown as LeaveBattleUseCase[]);
