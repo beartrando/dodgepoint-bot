@@ -13,7 +13,6 @@ import ClientNetworkMetrics from "../infrastructure/telemetry/client-network.met
 import telemetryConfig from "../infrastructure/telemetry/telemetry.config";
 import BattleUpdatedUseCase from "../application/use-cases/battle/battle-updated";
 import LeaveBattleUseCase from "../application/use-cases/battle/leave-battle";
-import BattlePropertiesPollUseCase from "../application/use-cases/battle/battle-properties-poll";
 import AnonymousSignInUseCase from "../application/use-cases/auth/anonimous-sign-in";
 import DeviceDeviceId from "../domain/device/value-objects/device-device-id.vo";
 import FetchProfileUseCase from "../application/use-cases/profile/fetch-profile";
@@ -80,18 +79,11 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
         new BattleConnectMetrics(),
     );
 
-    // Свойства битвы, пока бот в ней (как у фронта)
-    const propertiesPoll = new BattlePropertiesPollUseCase(
-        battleId => connectToBattle.properties(battleId),
-        botPilotConfig.propertiesPollInterval,
-    );
-
     // Выход по команде matchmaking (bot.leave-request)
     const leaveBattle = new LeaveBattleUseCase(
         battleId => connectToBattle.leave(battleId),
         registry,
         pilot,
-        propertiesPoll,
     );
 
     const battleUpdated = new BattleUpdatedUseCase(
@@ -99,7 +91,6 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
         registry,
         pilot,
         connectToBattle,
-        propertiesPoll,
         botPilotConfig.rejoinDelay,
     );
 

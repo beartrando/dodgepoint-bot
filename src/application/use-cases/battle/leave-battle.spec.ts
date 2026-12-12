@@ -1,5 +1,4 @@
 import LeaveBattleUseCase from "./leave-battle";
-import BattlePropertiesPollUseCase from "./battle-properties-poll";
 import BotBattlesRegistry from "../../battle/bot-battles.registry";
 import BotPilot from "../../../domain/battle/services/bot-pilot";
 import BattleEntity from "../../../domain/battle/battle.entity";
@@ -21,22 +20,19 @@ const started = (): BattleEntity => BattleEntity.create({
 describe("LeaveBattleUseCase", () => {
     let enqueue: jest.Mock;
     let registry: BotBattlesRegistry;
-    let poll: jest.Mocked<BattlePropertiesPollUseCase>;
     let useCase: LeaveBattleUseCase;
 
     beforeEach(() => {
         enqueue = jest.fn().mockResolvedValue(undefined);
         registry = new BotBattlesRegistry();
-        poll = {forget: jest.fn()} as unknown as jest.Mocked<BattlePropertiesPollUseCase>;
         useCase = new LeaveBattleUseCase(
             enqueue,
             registry,
             new BotPilot({next: () => 0.5}, botPilotConfig),
-            poll,
         );
     });
 
-    it("идущая битва: leave один раз, опрос свойств прекращён, битва больше не идёт", async () => {
+    it("идущая битва: leave один раз, битва больше не идёт", async () => {
         registry.update(started());
 
         await useCase.execute(B1);
@@ -44,7 +40,6 @@ describe("LeaveBattleUseCase", () => {
 
         expect(enqueue).toHaveBeenCalledTimes(1);
         expect(enqueue).toHaveBeenCalledWith("b1");
-        expect(poll.forget).toHaveBeenCalledWith("b1");
         expect(registry.isLeaveRequested("b1")).toBe(true);
         expect(registry.battles()).toHaveLength(0);
     });

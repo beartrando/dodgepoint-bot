@@ -6,7 +6,6 @@ import ParticipantStateEnum from "../../../domain/battle/enums/participant-state
 import BotBattlesRegistry from "../../battle/bot-battles.registry";
 import BotPilot from "../../../domain/battle/services/bot-pilot";
 import ConnectToBattleUseCase from "./connect-to-battle";
-import BattlePropertiesPollUseCase from "./battle-properties-poll";
 
 /** Отложенный запуск: в проде — setTimeout, в тестах — ручной. */
 export type DelayScheduler = (callback: () => void, delayMs: number) => void;
@@ -17,9 +16,9 @@ const defaultScheduler: DelayScheduler = (callback, delayMs) => {
 
 /**
  * Снимок битвы от сервера (приходит, когда BattleStart бота принят):
- *  - STARTED — снимок запоминается, по нему пилот выбирает намерения; начинается
- *    опрос свойств битвы (BattlePropertiesPollUseCase); если бот выбыл, через
- *    rejoinDelay он возвращается в ту же арену;
+ *  - STARTED — снимок запоминается, по нему пилот выбирает намерения; если карты
+ *    арены ещё нет, она запрашивается; если бот выбыл, через rejoinDelay он
+ *    возвращается в ту же арену;
  *  - FINISHED / CANCELLED — битва забывается.
  * После выхода (leave — по команде matchmaking, bot.leave-request) снимки битвы
  * бот игнорирует.
@@ -30,7 +29,6 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
         private readonly registry: BotBattlesRegistry,
         private readonly pilot: BotPilot,
         private readonly connectToBattle: ConnectToBattleUseCase,
-        private readonly propertiesPoll: BattlePropertiesPollUseCase,
         /** Задержка возврата выбывшего бота, с. */
         private readonly rejoinDelay: number,
         private readonly schedule: DelayScheduler = defaultScheduler,
@@ -48,7 +46,6 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
             this.registry.remove(battle.id.value);
             this.pilot.forget(battle.id.value);
             this.connectToBattle.forget(battle.id.value);
-            this.propertiesPoll.forget(battle.id.value);
             return;
         }
 
@@ -58,7 +55,7 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
             }
 
             this.registry.update(battle);
-            this.propertiesPoll.watch(battle.id);
+            void this.connectToBattle.ensureMap(battle.id.value);
 
             const me = battle.participant(profile.id);
 

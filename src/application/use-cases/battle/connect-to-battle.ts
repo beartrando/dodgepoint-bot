@@ -72,6 +72,8 @@ export class ConnectToBattleUseCase {
 
     private readonly attempts = new Map<string, ConnectAttempt>();
     private readonly maps = new Map<string, BattleMapSize>();
+    /** Битвы, карта которых запрашивается или ждёт повтора. */
+    private readonly mapRequests = new Set<string>();
     private joinedAt = -Infinity;
 
     constructor(
@@ -177,9 +179,7 @@ export class ConnectToBattleUseCase {
             this.joinedAt = this.now();
             this.metrics?.joined(this.now() - attempt.startedAt);
 
-            if (!this.maps.has(battleId)) {
-                await this.properties(battleId);
-            }
+            await this.ensureMap(battleId);
 
             return;
         }
@@ -199,6 +199,26 @@ export class ConnectToBattleUseCase {
 
         attempt.rejections = 0;
         this.later(() => this.execute(new BattleId(battleId)));
+    }
+
+    /**
+     * Карта нужна пилоту, чтобы не упираться в стену, и за битву не меняется: свойства
+     * запрашиваются, только пока её нет (TASK-29). Вызывается на каждый снимок; не
+     * получилось — следующая попытка не раньше чем через retryInterval.
+     */
+    async ensureMap(battleId: string): Promise<void> {
+        if (this.maps.has(battleId) || this.mapRequests.has(battleId)) {
+            return;
+        }
+
+        this.mapRequests.add(battleId);
+        await this.fetchMap(battleId);
+
+        if (this.maps.has(battleId)) {
+            this.mapRequests.delete(battleId);
+        } else {
+            this.later(async () => void this.mapRequests.delete(battleId));
+        }
     }
 
     map(battleId: string): BattleMapSize | undefined {
@@ -225,8 +245,8 @@ export class ConnectToBattleUseCase {
         await this.jobService.enqueue(this.websocketSendEventTopic, request);
     }
 
-    /** Свойства битвы (battle/getProperties); карта запоминается. Ошибка — undefined. */
-    async properties(battleId: string): Promise<BattlePropertiesJson | undefined> {
+    /** Карта из свойств битвы (battle/getProperties). */
+    private async fetchMap(battleId: string): Promise<void> {
         try {
             await this.authService.ensureAuthenticated();
 
@@ -238,11 +258,8 @@ export class ConnectToBattleUseCase {
             if (response?.properties) {
                 this.rememberMap(battleId, response.properties);
             }
-
-            return response?.properties;
         } catch (err) {
             logger.error({err}, "bot battle properties failed");
-            return undefined;
         }
     }
 

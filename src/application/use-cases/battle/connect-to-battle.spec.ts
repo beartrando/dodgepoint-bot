@@ -196,4 +196,22 @@ describe("ConnectToBattleUseCase", () => {
         expect(starts()).toBe(0);
         expect(scheduled).toHaveLength(0);
     });
+
+    it("карта запрашивается, только пока её нет (TASK-29)", async () => {
+        const {useCase, http, run} = build([]);
+
+        http.get.mockResolvedValueOnce(props(battleProto.BattleStatus.STARTED));
+
+        await useCase.ensureMap("b1");
+        await useCase.ensureMap("b1"); // снимки идут чаще, чем retryInterval
+        expect(http.get).toHaveBeenCalledTimes(1);
+
+        await run();
+        await useCase.ensureMap("b1");
+        expect(http.get).toHaveBeenCalledTimes(2);
+        expect(useCase.map("b1")).toEqual({width: 2000, height: 1500});
+
+        await useCase.ensureMap("b1");
+        expect(http.get).toHaveBeenCalledTimes(2);
+    });
 });

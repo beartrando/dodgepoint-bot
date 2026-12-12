@@ -10,7 +10,6 @@ import ParticipantStateEnum from "../../../domain/battle/enums/participant-state
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import Vec2 from "../../../domain/common/value-objects/vec2.vo";
 import ProfileService from "../../../infrastructure/profile/service";
-import BattlePropertiesPollUseCase from "./battle-properties-poll";
 import botPilotConfig from "../../../domain/battle/config/config";
 
 const ME = new ProfileId("bot");
@@ -32,21 +31,18 @@ const snapshot = (myState: ParticipantStateEnum, status = BattleStatusEnum.Start
 describe("BattleUpdatedUseCase", () => {
     let scheduled: Array<{callback: () => void; delayMs: number}>;
     let connect: jest.Mocked<ConnectToBattleUseCase>;
-    let poll: jest.Mocked<BattlePropertiesPollUseCase>;
     let registry: BotBattlesRegistry;
     let useCase: BattleUpdatedUseCase;
 
     beforeEach(() => {
         scheduled = [];
-        connect = {execute: jest.fn(), forget: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
-        poll = {watch: jest.fn(), forget: jest.fn()} as unknown as jest.Mocked<BattlePropertiesPollUseCase>;
+        connect = {execute: jest.fn(), forget: jest.fn(), ensureMap: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
         registry = new BotBattlesRegistry();
         useCase = new BattleUpdatedUseCase(
             {fetchProfile: jest.fn().mockResolvedValue({id: ME})} as unknown as ProfileService,
             registry,
             new BotPilot({next: () => 0.5}, botPilotConfig),
             connect,
-            poll,
             3,
             (callback, delayMs) => scheduled.push({callback, delayMs}),
         );
@@ -96,16 +92,15 @@ describe("BattleUpdatedUseCase", () => {
         expect(connect.execute).not.toHaveBeenCalled();
     });
 
-    it("идущая битва: начинается опрос свойств", async () => {
+    it("идущая битва: запрашивается карта арены", async () => {
         await useCase.execute(snapshot(ParticipantStateEnum.Active));
 
-        expect(poll.watch).toHaveBeenCalledWith(BATTLE_ID);
+        expect(connect.ensureMap).toHaveBeenCalledWith(BATTLE_ID.value);
     });
 
-    it("завершённая битва: опрос свойств прекращается", async () => {
+    it("завершённая битва забывается", async () => {
         await useCase.execute(snapshot(ParticipantStateEnum.Active, BattleStatusEnum.Finished));
 
-        expect(poll.forget).toHaveBeenCalledWith(BATTLE_ID.value);
     });
 
     it("остаться одному в снимке — не повод уходить: выход только по команде matchmaking", async () => {
@@ -130,6 +125,6 @@ describe("BattleUpdatedUseCase", () => {
 
         expect(registry.battles()).toHaveLength(0);
         expect(scheduled).toHaveLength(0);
-        expect(poll.watch).not.toHaveBeenCalled();
+        expect(connect.ensureMap).not.toHaveBeenCalled();
     });
 });
