@@ -244,6 +244,11 @@ export class ConnectToBattleUseCase {
         this.attempts.delete(battleId);
     }
 
+    /** Явный выход из битвы (TASK-19): HTTP battle/leave, как у клиента. */
+    async leave(battleId: string): Promise<void> {
+        await this.post("battle/leave", {battleId});
+    }
+
     private later(callback: () => Promise<void>): void {
         this.schedule(() => void callback(), this.config.retryInterval * 1000);
     }

@@ -25,6 +25,8 @@ import {mathRandomSource} from "../domain/battle/services/random-source";
 import botPilotConfig from "../domain/battle/config/config";
 import BattlePilotStepUseCase from "../application/use-cases/battle/battle-pilot-step";
 import PilotTicker from "../infrastructure/battle/pilot-ticker";
+import DepartureTicker from "../infrastructure/battle/departure-ticker";
+import BattleDepartureUseCase from "../application/use-cases/battle/battle-departure";
 import {MessageLogger} from "@shared/persistent-logger";
 
 /** Общее для всех ботов пула. */
@@ -82,7 +84,12 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
     );
 
     // Выход по команде matchmaking (bot.leave-request)
-    const leaveBattle = new LeaveBattleUseCase(jobService, websocketSendEventTopic, registry, pilot, propertiesPoll, profileService);
+    const leaveBattle = new LeaveBattleUseCase(
+        battleId => connectToBattle.leave(battleId),
+        registry,
+        pilot,
+        propertiesPoll,
+    );
 
     const battleUpdated = new BattleUpdatedUseCase(
         profileService,
@@ -111,6 +118,16 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
         botPilotConfig.intentInterval,
     );
 
+    // Уход с арены от 15 участников (TASK-21): решение раз в departureInterval со своей фазой
+    const departureTicker = new DepartureTicker(
+        new BattleDepartureUseCase(registry, leaveBattle, mathRandomSource, {
+            threshold: botPilotConfig.departureThreshold,
+            battleSize: botPilotConfig.departureBattleSize,
+        }),
+        botPilotConfig.departureInterval,
+        mathRandomSource,
+    );
+
     const sendToStream = new SendToStreamConsumer(websocketClientService);
 
     jobService.registerWorker(websocketSendEventTopic, sendToStream.execute.bind(sendToStream));
@@ -125,8 +142,10 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
             await authService.start();
             await websocketClientService.start();
             pilotTicker.start();
+            departureTicker.start();
         },
         async stop() {
+            departureTicker.stop();
             pilotTicker.stop();
             await websocketClientService.stop();
             await authService.stop();

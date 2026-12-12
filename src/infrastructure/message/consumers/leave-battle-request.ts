@@ -3,11 +3,8 @@ import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import LeaveBattleUseCase from "../../../application/use-cases/battle/leave-battle";
 import logger from "@shared/logger";
 
-/**
- * Сообщение bot.leave-request: без profileId — выйти всем ботам (в битве только
- * боты, люди ушли); с profileId — выйти этому боту (DODGEPOINT-39: уступить место людям).
- */
-export type BotLeaveRequest = { battleId: string; profileId?: string };
+/** Сообщение bot.leave-request: выйти всем ботам (в битве только боты, люди ушли). */
+export type BotLeaveRequest = { battleId: string };
 
 /**
  * Команда matchmaking выйти из битвы без людей (DODGEPOINT-24). Выходят все
@@ -38,7 +35,7 @@ export class LeaveBattleRequestConsumer implements UseCaseInterface<BotLeaveRequ
 
             const battleId = new BattleId(message.battleId);
 
-            await Promise.all(this.leaveBattle.map(useCase => useCase.execute(battleId, message.profileId || undefined)));
+            await Promise.all(this.leaveBattle.map(useCase => useCase.execute(battleId)));
         } catch (error) {
             logger.error(`[Kafka] Failed to process bot leave request`, {
                 rawValue: message?.battleId,

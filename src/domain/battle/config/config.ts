@@ -27,6 +27,14 @@ export const botPilotConfig = {
     rejoinDelay: env("BOT_REJOIN_DELAY", 3),
     /** Как часто бот запрашивает свойства битвы, в которой он участвует. */
     propertiesPollInterval: env("BOT_PROPERTIES_POLL_INTERVAL", 1),
+    /**
+     * Уход ботов с арены (TASK-21): раз в departureInterval секунд бот решает, уйти ли.
+     * Решает, только когда участников (людей и ботов) не меньше departureThreshold;
+     * вероятность ухода 1 / (departureBattleSize − N), при N ≥ departureBattleSize — 1.
+     */
+    departureInterval: env("BOT_DEPARTURE_INTERVAL", 5),
+    departureThreshold: env("BOT_DEPARTURE_THRESHOLD", 15),
+    departureBattleSize: env("BOT_DEPARTURE_BATTLE_SIZE", 20),
 };
 
 export type BotPilotConfig = typeof botPilotConfig;

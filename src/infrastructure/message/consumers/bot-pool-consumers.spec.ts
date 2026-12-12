@@ -50,15 +50,6 @@ describe("пул ботов: bot.connecting-request и bot.leave-request", () =>
         });
     });
 
-    it("DODGEPOINT-39: команда с profileId передаётся ботам — выйдет только этот", async () => {
-        const bots = pool(2);
-        const consumer = new LeaveBattleRequestConsumer(bots as unknown as LeaveBattleUseCase[]);
-
-        await consumer.execute("t", 0, [{battleId: "b1", profileId: "p7"}]);
-
-        bots.forEach(bot => expect(bot.execute.mock.calls[0][1]).toBe("p7"));
-    });
-
     it("пачка: битое сообщение не мешает остальным", async () => {
         const bots = pool(2);
         const consumer = new LeaveBattleRequestConsumer(bots as unknown as LeaveBattleUseCase[]);

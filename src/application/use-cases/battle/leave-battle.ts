@@ -1,40 +1,30 @@
-import * as streamingProto from "../../../contracts/proto/streaming";
-import JobService from "../../../infrastructure/job/service";
+import logger from "@shared/logger";
 import BotBattlesRegistry from "../../battle/bot-battles.registry";
 import BotPilot from "../../../domain/battle/services/bot-pilot";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import BattlePropertiesPollUseCase from "./battle-properties-poll";
-import ProfileService from "../../../infrastructure/profile/service";
+
+/** Явный выход из битвы — HTTP battle/leave, как у клиента (TASK-19). */
+export type BattleLeaveRequest = (battleId: string) => Promise<void>;
 
 /**
- * Бот выходит из битвы (leave по WebSocket) — по команде matchmaking
- * (bot.leave-request). Выходит, только если участвует в битве (идёт или ждёт
+ * Бот выходит из битвы (HTTP battle/leave, TASK-19) — по команде matchmaking
+ * (bot.leave-request: в битве только боты) или по своему решению (TASK-21, BattleDepartureUseCase). Выходит, только если участвует в битве (идёт или ждёт
  * возврата после выбывания). Запрос отправляется один раз; после него бот битвой
  * не управляет, свойства не опрашивает и в неё не возвращается.
  */
 export class LeaveBattleUseCase {
     constructor(
-        private readonly jobService: JobService,
-        private readonly websocketSendEventTopic: string,
+        private readonly leaveRequest: BattleLeaveRequest,
         private readonly registry: BotBattlesRegistry,
         private readonly pilot: BotPilot,
         private readonly propertiesPoll: BattlePropertiesPollUseCase,
-        private readonly profileService?: Pick<ProfileService, "fetchProfile">,
     ) {
     }
 
-    /** [profileId] — команда только этому боту (DODGEPOINT-39); остальные её игнорируют. */
-    async execute(battleId: BattleId, profileId?: string): Promise<void> {
+    async execute(battleId: BattleId): Promise<void> {
         if (!this.registry.participates(battleId.value)) {
             return;
-        }
-
-        if (profileId !== undefined) {
-            const me = await this.profileService?.fetchProfile().catch(() => null);
-
-            if (me?.id.value !== profileId) {
-                return;
-            }
         }
 
         if (!this.registry.markLeaveRequested(battleId.value)) {
@@ -44,11 +34,11 @@ export class LeaveBattleUseCase {
         this.pilot.forget(battleId.value);
         this.propertiesPoll.forget(battleId.value);
 
-        const request = streamingProto.BattleRequest.create({
-            leave: {battleId: battleId.value},
+        // Повтор не нужен: битвой бот больше не управляет, а не вышедшего явно
+        // engine выведет по idleTimeout.
+        await this.leaveRequest(battleId.value).catch(err => {
+            logger.warn({err, battleId: battleId.value}, "bot battle leave failed");
         });
-
-        await this.jobService.enqueue(this.websocketSendEventTopic, request);
     }
 }
 
