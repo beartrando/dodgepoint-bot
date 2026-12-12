@@ -8,6 +8,7 @@ import * as battleProto from "../../../contracts/proto/battle";
 import {type MessageLogger} from "@shared/persistent-logger";
 import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/stream-constants";
 import logger from "@shared/logger";
+import type {BattleConnectObserver, ConnectGiveUpReason} from "../../../infrastructure/telemetry/battle-connect.metrics";
 
 /** Отложенный запуск: в проде — setTimeout, в тестах — ручной. */
 export type ConnectScheduler = (callback: () => void, delayMs: number) => void;
@@ -50,7 +51,7 @@ export const defaultConnectToBattleConfig: ConnectToBattleConfig = {
     maxInits: 5,
 };
 
-type ConnectAttempt = { queuePolls: number; rejections: number; inits: number };
+type ConnectAttempt = { queuePolls: number; rejections: number; inits: number; startedAt: number; startsRejected: number };
 
 /**
  * Вход бота в битву тем же путём, что у клиента:
@@ -58,7 +59,8 @@ type ConnectAttempt = { queuePolls: number; rejections: number; inits: number };
  *     запрос повторяется раз в retryInterval — это heartbeat очереди;
  *  2. битва сформирована (MATCHED / STARTED) — по WebSocket уходит BattleStart;
  *     отказ engine (бот ещё не принят) — повтор через retryInterval, после
- *     maxStartRejections отказов — снова initBattle.
+ *     maxStartRejections отказов — снова initBattle, после maxInits таких серий бот
+ *     бросает вход и пишет причину в лог и метрику.
  * Карта арены берётся из свойств битвы: в BattleObject её нет.
  */
 export class ConnectToBattleUseCase {
@@ -83,6 +85,7 @@ export class ConnectToBattleUseCase {
         /** Бот уже в битве или ждёт возврата в неё (registry). */
         private readonly isPlaying: () => boolean = () => false,
         private readonly now: () => number = Date.now,
+        private readonly metrics?: BattleConnectObserver,
     ) {
     }
 
@@ -102,13 +105,16 @@ export class ConnectToBattleUseCase {
             return false;
         }
 
+        this.metrics?.invited();
         void this.execute(battleId);
         return true;
     }
 
     async execute(battleId: BattleId): Promise<void> {
         const id = battleId.value;
-        const attempt = this.attempts.get(id) ?? {queuePolls: 0, rejections: 0, inits: 0};
+        const attempt = this.attempts.get(id) ?? {
+            queuePolls: 0, rejections: 0, inits: 0, startedAt: this.now(), startsRejected: 0,
+        };
 
         this.attempts.set(id, attempt);
 
@@ -121,14 +127,14 @@ export class ConnectToBattleUseCase {
         }
 
         if (!properties?.id) {
-            this.giveUp(id);
+            this.giveUp(id, "init_failed");
             return;
         }
 
         if (properties.id !== id) {
             // Битвы уже нет — matchmaking поставил бота в новую очередь: она не нужна.
             await this.post("battle/leave", {battleId: properties.id}).catch(() => undefined);
-            this.giveUp(id);
+            this.giveUp(id, "other_battle");
             return;
         }
 
@@ -138,7 +144,7 @@ export class ConnectToBattleUseCase {
             case battleProto.BattleStatus.CREATED:
                 if (++attempt.queuePolls > this.config.maxQueuePolls) {
                     await this.post("battle/leave", {battleId: id}).catch(() => undefined);
-                    this.giveUp(id);
+                    this.giveUp(id, "queue_timeout");
                     return;
                 }
 
@@ -154,7 +160,7 @@ export class ConnectToBattleUseCase {
                 return;
 
             default:
-                this.giveUp(id);
+                this.giveUp(id, "battle_over");
         }
     }
 
@@ -169,6 +175,7 @@ export class ConnectToBattleUseCase {
         if (accepted) {
             this.attempts.delete(battleId);
             this.joinedAt = this.now();
+            this.metrics?.joined(this.now() - attempt.startedAt);
 
             if (!this.maps.has(battleId)) {
                 await this.properties(battleId);
@@ -177,13 +184,16 @@ export class ConnectToBattleUseCase {
             return;
         }
 
+        attempt.startsRejected++;
+        this.metrics?.startRejected();
+
         if (++attempt.rejections < this.config.maxStartRejections) {
             this.later(() => this.start(battleId));
             return;
         }
 
         if (++attempt.inits > this.config.maxInits) {
-            this.giveUp(battleId);
+            this.giveUp(battleId, "start_rejected");
             return;
         }
 
@@ -209,6 +219,8 @@ export class ConnectToBattleUseCase {
         const request = streamingProto.BattleRequest.create({start: {battleId}});
 
         void this.messageLogger?.logOut(WS_BATTLE_HANDLER, request);
+
+        this.metrics?.startSent();
 
         await this.jobService.enqueue(this.websocketSendEventTopic, request);
     }
@@ -240,8 +252,17 @@ export class ConnectToBattleUseCase {
         }
     }
 
-    private giveUp(battleId: string): void {
+    private giveUp(battleId: string, reason: ConnectGiveUpReason): void {
+        const attempt = this.attempts.get(battleId);
+
         this.attempts.delete(battleId);
+        this.metrics?.gaveUp(reason);
+        logger.warn({
+            battleId,
+            reason,
+            startsRejected: attempt?.startsRejected ?? 0,
+            durationMs: attempt ? this.now() - attempt.startedAt : 0,
+        }, "bot gave up joining battle");
     }
 
     /** Явный выход из битвы (TASK-19): HTTP battle/leave, как у клиента. */

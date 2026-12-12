@@ -19,6 +19,8 @@ function build(initResponses: object[], playing = () => false, now = () => 0) {
     const enqueue = jest.fn().mockResolvedValue(1);
     const auth = {ensureAuthenticated: jest.fn().mockResolvedValue(undefined), accessToken: {value: "t"}};
 
+    const metrics = {invited: jest.fn(), startSent: jest.fn(), startRejected: jest.fn(), joined: jest.fn(), gaveUp: jest.fn()};
+
     const useCase = new ConnectToBattleUseCase(
         http as unknown as HttpClient,
         auth as unknown as AuthService,
@@ -29,6 +31,7 @@ function build(initResponses: object[], playing = () => false, now = () => 0) {
         callback => scheduled.push(callback),
         playing,
         now,
+        metrics,
     );
 
     const run = async () => {
@@ -42,7 +45,7 @@ function build(initResponses: object[], playing = () => false, now = () => 0) {
     const inits = () => http.post.mock.calls.filter(([uri]) => uri === "battle/init").length;
     const leaves = () => http.post.mock.calls.filter(([uri]) => uri === "battle/leave").map(([, o]) => o.body.battleId);
 
-    return {useCase, scheduled, http, run, starts, inits, leaves};
+    return {useCase, scheduled, http, run, starts, inits, leaves, enqueue, metrics};
 }
 
 describe("ConnectToBattleUseCase: бот пула только в одной битве (DODGEPOINT-39)", () => {
@@ -136,6 +139,26 @@ describe("ConnectToBattleUseCase", () => {
 
         expect(inits()).toBe(2);
         expect(starts()).toBe(4);
+    });
+
+    it("TASK-17: engine не принимает бота — число start ограничено, причина видна в метрике", async () => {
+        const matched = () => props(battleProto.BattleStatus.MATCHED);
+        const {useCase, run, scheduled, enqueue, metrics} = build([matched(), matched(), matched()]);
+
+        await useCase.invite(B1);
+        await new Promise(resolve => setImmediate(resolve));
+
+        for (let i = 0; i < 50; i++) {
+            await useCase.startResult("b1", false);
+            await run();
+        }
+
+        expect(enqueue).toHaveBeenCalledTimes(CONFIG.maxStartRejections * (CONFIG.maxInits + 1));
+        expect(scheduled).toHaveLength(0);
+        expect(metrics.gaveUp.mock.calls).toEqual([["start_rejected"]]);
+        expect(metrics.startRejected).toHaveBeenCalledTimes(6);
+        expect(metrics.joined).not.toHaveBeenCalled();
+        expect(useCase.isFree()).toBe(true);
     });
 
     it("после maxInits серий отказов бот сдаётся", async () => {

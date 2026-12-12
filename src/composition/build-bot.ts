@@ -27,6 +27,7 @@ import BattlePilotStepUseCase from "../application/use-cases/battle/battle-pilot
 import PilotTicker from "../infrastructure/battle/pilot-ticker";
 import DepartureTicker from "../infrastructure/battle/departure-ticker";
 import BattleDepartureUseCase from "../application/use-cases/battle/battle-departure";
+import BattleConnectMetrics from "../infrastructure/telemetry/battle-connect.metrics";
 import {MessageLogger} from "@shared/persistent-logger";
 
 /** Общее для всех ботов пула. */
@@ -75,6 +76,8 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
         messageLogger,
         undefined,
         () => registry.isBusy(),
+        Date.now,
+        new BattleConnectMetrics(),
     );
 
     // Свойства битвы, пока бот в ней (как у фронта)

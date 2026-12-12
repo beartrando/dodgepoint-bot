@@ -83,7 +83,7 @@ function buildApplication() {
         healthUseCase,
         new StatusUseCase(),
         new LivezUseCase(),
-        new ReadyzUseCase(),
+        new ReadyzUseCase(messageService),
     );
 
     const grpcService = new GrpcService(
