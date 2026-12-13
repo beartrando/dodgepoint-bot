@@ -20,7 +20,8 @@ const defaultScheduler: DelayScheduler = (callback, delayMs) => {
  *    арены ещё нет, она запрашивается; если бот выбыл, через rejoinDelay он
  *    возвращается в ту же арену;
  *  - FINISHED / CANCELLED — битва забывается.
- * После выхода (leave — по команде matchmaking, bot.leave-request) снимки битвы
+ * Битву без людей завершает matchmaking через engine (TASK-32) — бот видит FINISHED.
+ * После своего выхода (BattleDepartureUseCase) снимки битвы
  * бот игнорирует.
  */
 export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {

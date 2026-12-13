@@ -7,8 +7,8 @@ import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 export type BattleLeaveRequest = (battleId: string) => Promise<void>;
 
 /**
- * Бот выходит из битвы (HTTP battle/leave, TASK-19) — по команде matchmaking
- * (bot.leave-request: в битве только боты) или по своему решению (TASK-21, BattleDepartureUseCase). Выходит, только если участвует в битве (идёт или ждёт
+ * Бот выходит из битвы (HTTP battle/leave, TASK-19) по своему решению
+ * (TASK-21, BattleDepartureUseCase). Выходит, только если участвует в битве (идёт или ждёт
  * возврата после выбывания). Запрос отправляется один раз; после него бот битвой
  * не управляет и в неё не возвращается.
  */

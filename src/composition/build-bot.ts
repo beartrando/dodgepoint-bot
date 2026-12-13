@@ -79,7 +79,7 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
         new BattleConnectMetrics(),
     );
 
-    // Выход по команде matchmaking (bot.leave-request)
+    // Выход по своему решению (TASK-21)
     const leaveBattle = new LeaveBattleUseCase(
         battleId => connectToBattle.leave(battleId),
         registry,

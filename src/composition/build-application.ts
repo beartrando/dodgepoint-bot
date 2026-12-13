@@ -19,7 +19,6 @@ import HttpClient from "../infrastructure/http/client";
 import httpClientConfig from "../infrastructure/http/configs/http.client.config";
 import domainBattleConfig from "../domain/device/config/config";
 import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers/connecting-battle-request";
-import LeaveBattleRequestConsumer from "../infrastructure/message/consumers/leave-battle-request";
 import {ElasticService, MessageLogger} from "@shared/persistent-logger";
 import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
 import persistentLoggerMessagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
@@ -61,15 +60,10 @@ function buildApplication() {
     ));
 
     const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(bots.map(bot => bot.connectToBattle));
-    const leaveBattleRequestConsumer = new LeaveBattleRequestConsumer(bots.map(bot => bot.leaveBattle));
 
     messageService.addConsumer(
         messageConsumersConfig.botConnectingRequest,
         connectingBattleRequestConsumer.execute.bind(connectingBattleRequestConsumer)
-    );
-    messageService.addConsumer(
-        messageConsumersConfig.botLeaveRequest,
-        leaveBattleRequestConsumer.execute.bind(leaveBattleRequestConsumer)
     );
 
     const healthUseCase = new HealthUseCase(

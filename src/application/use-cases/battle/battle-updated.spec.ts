@@ -99,11 +99,25 @@ describe("BattleUpdatedUseCase", () => {
     });
 
     it("завершённая битва забывается", async () => {
+        await useCase.execute(snapshot(ParticipantStateEnum.Active));
         await useCase.execute(snapshot(ParticipantStateEnum.Active, BattleStatusEnum.Finished));
 
+        expect(registry.battles()).toHaveLength(0);
+        expect(registry.isBusy()).toBe(false);
+        expect(connect.forget).toHaveBeenCalledWith(BATTLE_ID.value);
     });
 
-    it("остаться одному в снимке — не повод уходить: выход только по команде matchmaking", async () => {
+    it("битву без людей завершил matchmaking (TASK-32): по FINISHED бот её забывает и не возвращается", async () => {
+        await useCase.execute(snapshot(ParticipantStateEnum.Eliminated));
+        expect(scheduled).toHaveLength(1);
+
+        await useCase.execute(snapshot(ParticipantStateEnum.Active, BattleStatusEnum.Finished));
+
+        expect(registry.isBusy()).toBe(false);
+        expect(connect.forget).toHaveBeenCalledWith(BATTLE_ID.value);
+    });
+
+    it("остаться одному в снимке — не повод уходить: битву без людей завершает matchmaking", async () => {
         await useCase.execute(BattleEntity.create({
             id: BATTLE_ID,
             status: new BattleStatus(BattleStatusEnum.Started),
