@@ -19,7 +19,8 @@ const defaultScheduler: DelayScheduler = (callback, delayMs) => {
  *  - STARTED — снимок запоминается, по нему пилот выбирает намерения; если карты
  *    арены ещё нет, она запрашивается; если бот выбыл, через rejoinDelay он
  *    возвращается в ту же арену;
- *  - FINISHED / CANCELLED — битва забывается.
+ *  - FINISHED / CANCELLED — битва забывается; так же — битва, которой нет
+ *    в matchmaking (вход ответил NotFound, TASK-36).
  * Битву без людей завершает matchmaking через engine (TASK-32) — бот видит FINISHED.
  * После своего выхода (BattleDepartureUseCase) снимки битвы
  * бот игнорирует.
@@ -43,7 +44,9 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
             return;
         }
 
-        if (battle.isTerminal()) {
+        // Битвы нет в matchmaking (TASK-36): осталась только в engine — бот её бросает,
+        // иначе выбывший бот снова и снова пытался бы вернуться.
+        if (battle.isTerminal() || this.connectToBattle.isGone(battle.id.value)) {
             this.registry.remove(battle.id.value);
             this.pilot.forget(battle.id.value);
             this.connectToBattle.forget(battle.id.value);

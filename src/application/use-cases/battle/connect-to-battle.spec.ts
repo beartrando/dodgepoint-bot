@@ -6,12 +6,13 @@ import JobService from "../../../infrastructure/job/service";
 import * as battleProto from "../../../contracts/proto/battle";
 
 const B1 = new BattleId("b1");
-const CONFIG: ConnectToBattleConfig = {retryInterval: 1, maxStartRejections: 3, maxQueuePolls: 2, maxInits: 1};
+const CONFIG: ConnectToBattleConfig = {retryInterval: 1, maxStartRejections: 3, maxQueuePolls: 2, maxInits: 1, maxStartBackoff: 4, goneTtl: 60};
 
 const props = (status: battleProto.BattleStatus, id = "b1", map?: object) => ({properties: {id, status, map}});
 
-function build(initResponses: object[], playing = () => false, now = () => 0) {
+function build(initResponses: object[], playing = () => false, now = () => 0, config: ConnectToBattleConfig = CONFIG) {
     const scheduled: Array<() => void> = [];
+    const delays: number[] = [];
     const http = {
         post: jest.fn(async (uri: string) => (uri === "battle/init" ? initResponses.shift() : {})),
         get: jest.fn().mockResolvedValue(props(battleProto.BattleStatus.STARTED, "b1", {width: 2000, height: 1500})),
@@ -26,9 +27,12 @@ function build(initResponses: object[], playing = () => false, now = () => 0) {
         auth as unknown as AuthService,
         {enqueue} as unknown as JobService,
         "ws.send",
-        CONFIG,
+        config,
         undefined,
-        callback => scheduled.push(callback),
+        (callback, delayMs) => {
+            scheduled.push(callback);
+            delays.push(delayMs);
+        },
         playing,
         now,
         metrics,
@@ -45,7 +49,7 @@ function build(initResponses: object[], playing = () => false, now = () => 0) {
     const inits = () => http.post.mock.calls.filter(([uri]) => uri === "battle/init").length;
     const leaves = () => http.post.mock.calls.filter(([uri]) => uri === "battle/leave").map(([, o]) => o.body.battleId);
 
-    return {useCase, scheduled, http, run, starts, inits, leaves, enqueue, metrics};
+    return {useCase, scheduled, delays, http, run, starts, inits, leaves, enqueue, metrics};
 }
 
 describe("ConnectToBattleUseCase: бот пула только в одной битве (DODGEPOINT-39)", () => {
@@ -215,3 +219,62 @@ describe("ConnectToBattleUseCase", () => {
         expect(http.get).toHaveBeenCalledTimes(2);
     });
 });
+
+describe("ConnectToBattleUseCase: битвы нет в matchmaking и отказы engine (TASK-36)", () => {
+    const notFound = {error: {code: 3, details: "battle b1 not found"}};
+
+    it("NotFound от initBattle — бот сдаётся и больше не входит в эту битву, пока помнит её", async () => {
+        let now = 0;
+        const {useCase, inits, metrics} = build([notFound, props(battleProto.BattleStatus.STARTED)], () => false, () => now);
+
+        await useCase.execute(B1);
+
+        expect(metrics.gaveUp).toHaveBeenCalledWith("battle_not_found");
+        expect(useCase.isGone("b1")).toBe(true);
+        expect(useCase.isFree()).toBe(true);
+
+        await useCase.execute(B1);
+        await useCase.execute(B1);
+        expect(inits()).toBe(1);
+
+        now = CONFIG.goneTtl * 1000;
+        expect(useCase.isGone("b1")).toBe(false);
+        await useCase.execute(B1);
+        expect(inits()).toBe(2);
+    });
+
+    it("код ошибки именем (proto3 JSON) тоже распознаётся", async () => {
+        const {useCase} = build([{error: {code: "NOT_FOUND"}}]);
+
+        await useCase.execute(B1);
+
+        expect(useCase.isGone("b1")).toBe(true);
+    });
+
+    it("прочие отказы initBattle битву не помечают", async () => {
+        const {useCase, metrics} = build([{error: {code: 2}}]);
+
+        await useCase.execute(B1);
+
+        expect(metrics.gaveUp).toHaveBeenCalledWith("init_failed");
+        expect(useCase.isGone("b1")).toBe(false);
+    });
+
+    it("отказ на start — пауза растёт вдвое до maxStartBackoff, бот не долбит engine", async () => {
+        const {useCase, delays, run, starts} = build(
+            [props(battleProto.BattleStatus.MATCHED)], () => false, () => 0, {...CONFIG, maxStartRejections: 10},
+        );
+
+        await useCase.execute(B1);
+        expect(starts()).toBe(1);
+
+        for (let i = 0; i < 5; i++) {
+            await useCase.startResult("b1", false);
+            await run();
+        }
+
+        expect(delays).toEqual([1000, 2000, 4000, 4000, 4000]);
+        expect(starts()).toBe(6);
+    });
+});
+

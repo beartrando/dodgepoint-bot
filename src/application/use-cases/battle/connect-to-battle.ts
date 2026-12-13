@@ -31,7 +31,15 @@ export type BattlePropertiesJson = {
 /** Бот сообщает о себе при входе в битву (DODGEPOINT-10). */
 const BOT_PARTICIPANT_TYPE = "PARTICIPANT_TYPE_BOT";
 
-type BattlePropertiesResponseJson = { properties?: BattlePropertiesJson };
+/** Ошибка в ответе gateway: code — ErrorCode (число или имя). */
+type ErrorJson = { code?: number | string; details?: string };
+
+type BattlePropertiesResponseJson = { properties?: BattlePropertiesJson; error?: ErrorJson };
+
+/** ErrorCode.NOT_FOUND из common/error.proto. */
+const NOT_FOUND = 3;
+
+const isNotFound = (error?: ErrorJson) => error?.code === NOT_FOUND || error?.code === "NOT_FOUND";
 
 export type ConnectToBattleConfig = {
     /** Пауза между попытками (initBattle в очереди, повтор start), с. */
@@ -42,6 +50,13 @@ export type ConnectToBattleConfig = {
     maxQueuePolls: number;
     /** Сколько раз initBattle повторяется после серий отказов на start. */
     maxInits: number;
+    /**
+     * Потолок паузы между повторами start, с (TASK-36): пауза после отказа растёт
+     * вдвое от retryInterval — бот ждёт приёма matchmaking, а не долбит engine.
+     */
+    maxStartBackoff: number;
+    /** Сколько секунд помнить битву, которой нет в matchmaking (TASK-36). */
+    goneTtl: number;
 };
 
 export const defaultConnectToBattleConfig: ConnectToBattleConfig = {
@@ -49,6 +64,8 @@ export const defaultConnectToBattleConfig: ConnectToBattleConfig = {
     maxStartRejections: 10,
     maxQueuePolls: 60,
     maxInits: 5,
+    maxStartBackoff: 4,
+    goneTtl: 3600,
 };
 
 type ConnectAttempt = { queuePolls: number; rejections: number; inits: number; startedAt: number; startsRejected: number };
@@ -58,7 +75,8 @@ type ConnectAttempt = { queuePolls: number; rejections: number; inits: number; s
  *  1. initBattle по HTTP (gateway) с id битвы и type = BOT: пока битва в очереди (CREATED),
  *     запрос повторяется раз в retryInterval — это heartbeat очереди;
  *  2. битва сформирована (MATCHED / STARTED) — по WebSocket уходит BattleStart;
- *     отказ engine (бот ещё не принят) — повтор через retryInterval, после
+ *     отказ engine (бот ещё не принят) — повтор с паузой от retryInterval, растущей
+ *     вдвое до maxStartBackoff (TASK-36), после
  *     maxStartRejections отказов — снова initBattle, после maxInits таких серий бот
  *     бросает вход и пишет причину в лог и метрику.
  * Карта арены берётся из свойств битвы: в BattleObject её нет.
@@ -74,6 +92,8 @@ export class ConnectToBattleUseCase {
     private readonly maps = new Map<string, BattleMapSize>();
     /** Битвы, карта которых запрашивается или ждёт повтора. */
     private readonly mapRequests = new Set<string>();
+    /** Битвы, которых нет в matchmaking (NotFound), и до какого момента, мс, это помнить. */
+    private readonly gone = new Map<string, number>();
     private joinedAt = -Infinity;
 
     constructor(
@@ -112,8 +132,32 @@ export class ConnectToBattleUseCase {
         return true;
     }
 
+    /**
+     * matchmaking ответил, что битвы нет (TASK-36): входить в неё бессмысленно, её снимки
+     * (битва могла остаться в engine) бот игнорирует.
+     */
+    isGone(battleId: string): boolean {
+        const until = this.gone.get(battleId);
+
+        if (until === undefined) {
+            return false;
+        }
+
+        if (until > this.now()) {
+            return true;
+        }
+
+        this.gone.delete(battleId);
+        return false;
+    }
+
     async execute(battleId: BattleId): Promise<void> {
         const id = battleId.value;
+
+        if (this.isGone(id)) {
+            return;
+        }
+
         const attempt = this.attempts.get(id) ?? {
             queuePolls: 0, rejections: 0, inits: 0, startedAt: this.now(), startsRejected: 0,
         };
@@ -121,11 +165,20 @@ export class ConnectToBattleUseCase {
         this.attempts.set(id, attempt);
 
         let properties: BattlePropertiesJson | undefined;
+        let error: ErrorJson | undefined;
 
         try {
-            properties = (await this.post("battle/init", {battleId: id, type: BOT_PARTICIPANT_TYPE}))?.properties;
+            const response = await this.post("battle/init", {battleId: id, type: BOT_PARTICIPANT_TYPE});
+            properties = response?.properties;
+            error = response?.error;
         } catch (err) {
             logger.error({err}, "bot battle init failed");
+        }
+
+        if (isNotFound(error)) {
+            this.gone.set(id, this.now() + this.config.goneTtl * 1000);
+            this.giveUp(id, "battle_not_found");
+            return;
         }
 
         if (!properties?.id) {
@@ -188,7 +241,8 @@ export class ConnectToBattleUseCase {
         this.metrics?.startRejected();
 
         if (++attempt.rejections < this.config.maxStartRejections) {
-            this.later(() => this.start(battleId));
+            const backoff = Math.min(this.config.retryInterval * 2 ** (attempt.rejections - 1), this.config.maxStartBackoff);
+            this.later(() => this.start(battleId), backoff);
             return;
         }
 
@@ -287,8 +341,8 @@ export class ConnectToBattleUseCase {
         await this.post("battle/leave", {battleId});
     }
 
-    private later(callback: () => Promise<void>): void {
-        this.schedule(() => void callback(), this.config.retryInterval * 1000);
+    private later(callback: () => Promise<void>, delay: number = this.config.retryInterval): void {
+        this.schedule(() => void callback(), delay * 1000);
     }
 
     private async post(uri: string, body: object): Promise<BattlePropertiesResponseJson | undefined> {

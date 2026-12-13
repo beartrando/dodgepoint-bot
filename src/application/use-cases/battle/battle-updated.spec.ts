@@ -36,7 +36,7 @@ describe("BattleUpdatedUseCase", () => {
 
     beforeEach(() => {
         scheduled = [];
-        connect = {execute: jest.fn(), forget: jest.fn(), ensureMap: jest.fn()} as unknown as jest.Mocked<ConnectToBattleUseCase>;
+        connect = {execute: jest.fn(), forget: jest.fn(), ensureMap: jest.fn(), isGone: jest.fn().mockReturnValue(false)} as unknown as jest.Mocked<ConnectToBattleUseCase>;
         registry = new BotBattlesRegistry();
         useCase = new BattleUpdatedUseCase(
             {fetchProfile: jest.fn().mockResolvedValue({id: ME})} as unknown as ProfileService,
@@ -46,6 +46,20 @@ describe("BattleUpdatedUseCase", () => {
             3,
             (callback, delayMs) => scheduled.push({callback, delayMs}),
         );
+    });
+
+    it("TASK-36: битвы нет в matchmaking — снимки зомби-битвы не вызывают возврат, битва забыта", async () => {
+        await useCase.execute(snapshot(ParticipantStateEnum.Active));
+        expect(registry.participates(BATTLE_ID.value)).toBe(true);
+
+        connect.isGone.mockReturnValue(true);
+        await useCase.execute(snapshot(ParticipantStateEnum.Eliminated));
+        await useCase.execute(snapshot(ParticipantStateEnum.Eliminated));
+
+        expect(scheduled).toHaveLength(0);
+        expect(registry.participates(BATTLE_ID.value)).toBe(false);
+        expect(registry.isBusy()).toBe(false);
+        expect(connect.forget).toHaveBeenCalledWith(BATTLE_ID.value);
     });
 
     it("не возвращается, пока бот активен", async () => {

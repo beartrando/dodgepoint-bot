@@ -5,7 +5,8 @@ const CONNECT_BUCKETS_MS = [250, 500, 1000, 2000, 3000, 5000, 10_000, 20_000, 30
 
 /** Почему бот бросил вход в битву. */
 export type ConnectGiveUpReason =
-    | "init_failed" // initBattle отказал: битва заполнена, закрыта или недоступна
+    | "init_failed" // initBattle отказал: битва заполнена или недоступна
+    | "battle_not_found" // matchmaking не знает битву (TASK-36): попытки в неё прекращаются
     | "other_battle" // matchmaking поставил в другую битву
     | "queue_timeout" // битва так и не сформировалась
     | "start_rejected" // engine не принял бота
