@@ -63,7 +63,7 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
     );
     const profileService = new ProfileService(authService, new FetchProfileUseCase(httpService));
 
-    const registry = new BotBattlesRegistry();
+    const registry = new BotBattlesRegistry(botPilotConfig.battleStaleAfter);
     const pilot = new BotPilot(mathRandomSource, botPilotConfig);
 
     const connectToBattle = new ConnectToBattleUseCase(

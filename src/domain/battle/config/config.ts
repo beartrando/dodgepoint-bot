@@ -25,6 +25,8 @@ export const botPilotConfig = {
     aimMax: env("BOT_AIM_MAX", 0.5),
     /** Через сколько секунд выбывший бот возвращается в ту же арену. */
     rejoinDelay: env("BOT_REJOIN_DELAY", 3),
+    /** Через сколько секунд без снимков бот забывает битву и снова свободен (TASK-44). */
+    battleStaleAfter: env("BOT_BATTLE_STALE_AFTER", 60),
     /**
      * Уход ботов с арены (TASK-21): раз в departureInterval секунд бот решает, уйти ли.
      * Решает, только когда участников (людей и ботов) не меньше departureThreshold;
