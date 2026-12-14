@@ -2,6 +2,7 @@ import UseCaseInterface from "../interfaces/use-case.interface";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import ConnectToBattleUseCase from "../../../application/use-cases/battle/connect-to-battle";
 import logger from "@shared/logger";
+import type {PoolInviteObserver} from "../../telemetry/bot-pool.metrics";
 
 /**
  * Сообщение bot.connecting-request: matchmaking зовёт ботов в созданную битву
@@ -18,6 +19,7 @@ export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConn
     constructor(
         /** Вход в битву по каждому боту пула, индекс — slot. */
         private readonly connectToBattle: ConnectToBattleUseCase[],
+        private readonly metrics?: PoolInviteObserver,
     ) {
     }
 
@@ -41,10 +43,12 @@ export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConn
 
             for (let i = 0; i < size; i++) {
                 if (await this.connectToBattle[(slot + i) % size].invite(battleId)) {
+                    this.metrics?.invite(true);
                     return;
                 }
             }
 
+            this.metrics?.invite(false);
             logger.warn({battleId: battleId.value, slot}, "no free bot in pool");
         } catch (error) {
             logger.error(`[Kafka] Failed to process message`, {

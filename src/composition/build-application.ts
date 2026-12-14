@@ -23,6 +23,7 @@ import {ElasticService, MessageLogger} from "@shared/persistent-logger";
 import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
 import persistentLoggerMessagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
 import buildBot from "./build-bot";
+import BotPoolMetrics from "../infrastructure/telemetry/bot-pool.metrics";
 
 
 function buildApplication() {
@@ -59,7 +60,10 @@ function buildApplication() {
         },
     ));
 
-    const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(bots.map(bot => bot.connectToBattle));
+    const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(
+        bots.map(bot => bot.connectToBattle),
+        new BotPoolMetrics(bots.map(bot => bot.connectToBattle)),
+    );
 
     messageService.addConsumer(
         messageConsumersConfig.botConnectingRequest,
