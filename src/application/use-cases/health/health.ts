@@ -7,20 +7,20 @@ import AuthService from "../../../infrastructure/auth/service";
 
 export class HealthUseCase {
     constructor(
-        /** Аутентификация и WebSocket — по каждому боту пула. */
-        private readonly authServices: AuthService[],
+        /** Аутентификация и WebSocket — по каждому поднятому боту (TASK-50; в простое их нет). */
+        private readonly authServices: () => AuthService[],
         private readonly jobService: JobService,
         private readonly messageService: MessageService,
-        private readonly websocketClientServices: WebsocketClientService[],
+        private readonly websocketClientServices: () => WebsocketClientService[],
     ) {
     }
 
     async execute(): Promise<healthProto.HealthReport> {
         const [authOk, jobServiceOk, messageServiceOk, websocketClientServiceOk,] = await Promise.all([
-            this.allOk(this.authServices),
+            this.allOk(this.authServices()),
             this.jobService.check(),
             this.messageService.check(),
-            this.allOk(this.websocketClientServices),
+            this.allOk(this.websocketClientServices()),
         ]);
 
 

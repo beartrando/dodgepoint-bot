@@ -4,8 +4,8 @@ import GrpcService from "../infrastructure/grpc/service";
 import JobService from "../infrastructure/job/service";
 import MessageService from "../infrastructure/message/service";
 
-/** Бот пула: аутентификация, WebSocket и цикл управления. */
-export interface BotRuntime {
+/** Часть сервиса со своим запуском и остановкой (боты по требованию, база). */
+export interface Runtime {
     start(): Promise<void>;
 
     stop(): Promise<void>;
@@ -13,7 +13,9 @@ export interface BotRuntime {
 
 export class Application {
     constructor(
-        private readonly bots: BotRuntime[],
+        /** Боты по требованию (TASK-50): уборка свободных; остановка гасит всех. */
+        private readonly bots: Runtime,
+        private readonly dbService: Runtime,
         private readonly grpcService: GrpcService,
         private readonly jobService: JobService,
         private readonly messageService: MessageService,
@@ -35,10 +37,11 @@ export class Application {
 
 
         try {
+            await this.dbService.start();
             await this.messageService.start();
             await this.jobService.start();
             await this.grpcService.start();
-            await Promise.all(this.bots.map(bot => bot.start()));
+            await this.bots.start();
 
             if (!await this.elasticService.check()) {
                 logger.warn(
@@ -59,10 +62,11 @@ export class Application {
     }
 
     async stop() {
-        await Promise.all(this.bots.map(bot => bot.stop()));
+        await this.messageService.stop();
+        await this.bots.stop();
         await this.grpcService.stop();
         await this.jobService.stop();
-        await this.messageService.stop();
+        await this.dbService.stop();
         await this.elasticService.stop();
     }
 }

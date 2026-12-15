@@ -22,36 +22,71 @@ const battle = (position: Vec2, state = ParticipantStateEnum.Active, arenaRadius
 });
 
 describe("BotPilot", () => {
-    it("moves with a unit-length heading and aims within limits", () => {
+    /** Решения каждые 100 мс в течение seconds; бот стоит на месте. Все намерения. */
+    const steer = (pilot: BotPilot, at: BattleEntity, seconds: number) => {
+        const intents = [];
+
+        for (let ms = 0; ms <= seconds * 1000; ms += 100) {
+            intents.push(pilot.decide(at, ME, new Date(NOW.getTime() + ms))!);
+        }
+
+        return intents;
+    };
+
+    const angle = (v: Vec2) => Math.atan2(v.y, v.x);
+    const turn = (a: Vec2, b: Vec2) => Math.abs(Math.atan2(Math.sin(angle(b) - angle(a)), Math.cos(angle(b) - angle(a)))) * 180 / Math.PI;
+
+    it("газ в пределах throttleMin..1, прицел в пределах aimMax", () => {
         const pilot = new BotPilot({next: () => 0.25}, botPilotConfig);
-        const intent = pilot.decide(battle(new Vec2(1000, 1000)), ME, NOW)!;
 
-        expect(intent.move.length()).toBeCloseTo(1);
-        expect(Math.abs(intent.aimX)).toBeLessThanOrEqual(botPilotConfig.aimMax);
+        for (const intent of steer(pilot, battle(new Vec2(1000, 1000)), 20)) {
+            expect(intent.move.length()).toBeGreaterThanOrEqual(botPilotConfig.throttleMin - 1e-9);
+            expect(intent.move.length()).toBeLessThanOrEqual(1 + 1e-9);
+            expect(Math.abs(intent.aimX)).toBeLessThanOrEqual(botPilotConfig.aimMax);
+        }
     });
 
-    it("turns toward the arena center near a wall", () => {
+    it("TASK-54: органично — стик поворачивается не быстрее turnRate, курс меняется не чаще turnIntervalMin", () => {
+        let n = 0;
+        const values = [0.1, 0.9, 0.3, 0.7, 0.5, 0.2, 0.8];
+        const pilot = new BotPilot({next: () => values[n++ % values.length]}, botPilotConfig);
+        const intents = steer(pilot, battle(new Vec2(1000, 1000)), 30);
+        let changes = 0;
+
+        for (let i = 1; i < intents.length; i++) {
+            const step = turn(intents[i - 1].move, intents[i].move);
+
+            expect(step).toBeLessThanOrEqual(botPilotConfig.turnRate * 0.1 + 1e-6);
+            if (step > 1e-6 && turn(intents[i - 2]?.move ?? intents[i - 1].move, intents[i - 1].move) < 1e-6) changes++;
+        }
+
+        // Повороты начинаются не чаще раза в turnIntervalMin секунд.
+        expect(changes).toBeLessThanOrEqual(Math.ceil(30 / botPilotConfig.turnIntervalMin));
+        expect(changes).toBeGreaterThan(0);
+    });
+
+    it("у стены плавно уходит к центру арены", () => {
         const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
-        const intent = pilot.decide(battle(new Vec2(50, 1000)), ME, NOW)!;
+        const intents = steer(pilot, battle(new Vec2(50, 1000)), 8);
 
-        expect(intent.move.x).toBeGreaterThan(0.9);
+        expect(intents[intents.length - 1].move.normalize().x).toBeGreaterThan(0.99);
     });
 
-    it("treats the round arena wall: turns to the center near the circle, far from the square edges", () => {
+    it("стена круглая: у окружности уходит к центру, хотя до сторон квадрата далеко", () => {
         const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
         // (300, 300) далеко от сторон квадрата 2000×2000, но у окружности (до центра ≈ 990 из 1000).
-        const intent = pilot.decide(battle(new Vec2(300, 300)), ME, NOW)!;
+        const last = steer(pilot, battle(new Vec2(300, 300)), 8).pop()!.move.normalize();
 
-        expect(intent.move.x).toBeCloseTo(Math.SQRT1_2, 5);
-        expect(intent.move.y).toBeCloseTo(Math.SQRT1_2, 5);
+        expect(last.x).toBeCloseTo(Math.SQRT1_2, 3);
+        expect(last.y).toBeCloseTo(Math.SQRT1_2, 3);
     });
 
-    it("сузившаяся арена (DODGEPOINT-34): разворачивается у текущей стены, а не у края карты", () => {
+    it("сузившаяся арена (DODGEPOINT-34): уходит от текущей стены, а не от края карты", () => {
         const pilot = new BotPilot({next: () => 0.5}, botPilotConfig);
         // (1000, 1450): до центра 450 — у стены радиуса 500, хотя до края карты далеко.
-        const intent = pilot.decide(battle(new Vec2(1000, 1450), ParticipantStateEnum.Active, 500), ME, NOW)!;
+        const last = steer(pilot, battle(new Vec2(1000, 1450), ParticipantStateEnum.Active, 500), 8).pop()!.move.normalize();
 
-        expect(intent.move.y).toBeCloseTo(-1, 5);
+        expect(last.y).toBeCloseTo(-1, 3);
     });
 
     it("does nothing when the bot is not active", () => {
@@ -60,21 +95,12 @@ describe("BotPilot", () => {
         expect(pilot.decide(battle(new Vec2(1000, 1000), ParticipantStateEnum.Eliminated), ME, NOW)).toBeNull();
     });
 
-    it("DODGEPOINT-37: заряжает способность правым стиком вверх или вниз с силой 0.5..1", () => {
-        // next(): направление и интервал нового состояния, разворот — направление, прицел,
-        // затем заряд (< chargeChance), сила, слот.
-        const values = [0, 0, 0, 0, 0.1, 0.9, 0.2];
-        const pilot = new BotPilot({next: () => values.shift() ?? 0.2}, {...botPilotConfig, chargeChance: 0.5, turnIntervalMin: 0, turnIntervalMax: 0});
+    it("TASK-61: вертикаль правого стика не трогает — второстепенного оружия нет", () => {
+        const pilot = new BotPilot({next: () => 0.9}, {...botPilotConfig, turnIntervalMin: 0, turnIntervalMax: 0});
         const intent = pilot.decide(battle(new Vec2(1000, 1000)), ME, NOW)!;
 
-        expect(Math.abs(intent.aimY)).toBeGreaterThanOrEqual(0.5);
-        expect(Math.abs(intent.aimY)).toBeLessThanOrEqual(1);
-    });
-
-    it("DODGEPOINT-37: при chargeChance = 0 способности не заряжает", () => {
-        const pilot = new BotPilot({next: () => 0.3}, {...botPilotConfig, chargeChance: 0, turnIntervalMin: 0, turnIntervalMax: 0});
-
-        expect(pilot.decide(battle(new Vec2(1000, 1000)), ME, NOW)!.aimY).toBe(0);
+        expect(intent.aimY).toBe(0);
+        expect(Math.abs(intent.aimX)).toBeGreaterThan(0);
     });
 
     it("DODGEPOINT-38: касаясь лутбокса с оружием, берёт его тапом; не касаясь — нет", () => {

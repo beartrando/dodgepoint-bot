@@ -6,20 +6,31 @@ import Vec2 from "../../common/value-objects/vec2.vo";
 import RandomSource from "./random-source";
 import {BotPilotConfig} from "../config/config";
 
+const DEG = Math.PI / 180;
+
 type PilotState = {
-    heading: Vec2;
+    /** Куда бот ведёт стик сейчас, радианы. */
+    heading: number;
+    /** Куда хочет повернуть, радианы. */
+    desired: number;
+    /** Насколько отклонён левый стик, 0..1. */
+    throttle: number;
     aimX: number;
-    aimY: number;
     nextTurnAt: number;
+    /** Когда решал в прошлый раз (мс); от него считается поворот. */
+    lastAt: number;
 };
 
 /**
- * Простое поведение бота: случайное направление движения, которое меняется
- * раз в turnIntervalMin–turnIntervalMax секунд; у стены — разворот к центру арены.
- * Стреляет сервер автоогнём; с каждым разворотом бот поворачивает прицел и с
- * вероятностью chargeChance заряжает одну из способностей правым стиком
- * (DODGEPOINT-37): вверх или вниз, с силой 0.5..1. Касаясь лутбокса с оружием,
- * берёт его тапом с вероятностью pickChance на каждом намерении (DODGEPOINT-38).
+ * Поведение бота — органичное блуждание (TASK-54): у участников инерция (разгон и
+ * остановка по несколько секунд), поэтому бот не дёргает стик, а ведёт его плавно.
+ * Раз в turnIntervalMin–turnIntervalMax секунд выбирает новое желаемое направление —
+ * текущее, отклонённое не больше чем на ±wanderAngle, и новый газ throttleMin..1;
+ * стик поворачивается к желаемому не быстрее turnRate. У стены (ближе wallMargin)
+ * желаемое — к центру арены с небольшим разбросом.
+ * Стреляет сервер автоогнём; с каждой сменой курса бот поворачивает прицел (aim.x;
+ * второстепенного оружия нет — TASK-61). Касаясь лутбокса с оружием, берёт его тапом
+ * с вероятностью pickChance на каждом намерении (DODGEPOINT-38).
  */
 export class BotPilot {
     private readonly states = new Map<string, PilotState>();
@@ -39,19 +50,26 @@ export class BotPilot {
         }
 
         const state = this.state(battle.id.value, now);
+        const toCenter = this.wallEscape(battle, self.position);
 
-        if (now.getTime() >= state.nextTurnAt) {
-            state.heading = this.randomDirection();
+        if (toCenter !== null) {
+            // У стены — к центру, с разбросом, чтобы боты не сходились в одну точку.
+            state.desired = toCenter + this.spread(this.config.wallSpread);
+            state.nextTurnAt = Math.max(state.nextTurnAt, now.getTime() + this.turnInterval());
+        } else if (now.getTime() >= state.nextTurnAt) {
+            state.desired = state.heading + this.spread(this.config.wanderAngle);
+            state.throttle = this.config.throttleMin + this.random.next() * (1 - this.config.throttleMin);
             state.aimX = (this.random.next() * 2 - 1) * this.config.aimMax;
-            state.aimY = this.chargeAxis();
             state.nextTurnAt = now.getTime() + this.turnInterval();
         }
 
-        const heading = this.avoidWalls(battle, self.position, state.heading);
+        const dt = Math.max(0, now.getTime() - state.lastAt) / 1000;
+        state.heading = this.turnToward(state.heading, state.desired, this.config.turnRate * DEG * dt);
+        state.lastAt = now.getTime();
 
-        state.heading = heading;
+        const move = new Vec2(Math.cos(state.heading), Math.sin(state.heading)).scale(state.throttle);
 
-        return BattleIntent.create(heading, state.aimX, state.aimY, this.wantsPick(battle, self.position, self.radius ?? 0));
+        return BattleIntent.create(move, state.aimX, 0, this.wantsPick(battle, self.position, self.radius ?? 0));
     }
 
     forget(battleId: string): void {
@@ -62,7 +80,9 @@ export class BotPilot {
         let state = this.states.get(battleId);
 
         if (!state) {
-            state = {heading: this.randomDirection(), aimX: 0, aimY: 0, nextTurnAt: now.getTime() + this.turnInterval()};
+            const heading = this.random.next() * Math.PI * 2;
+
+            state = {heading, desired: heading, throttle: 1, aimX: 0, nextTurnAt: now.getTime() + this.turnInterval(), lastAt: now.getTime()};
             this.states.set(battleId, state);
         }
 
@@ -70,13 +90,13 @@ export class BotPilot {
     }
 
     /**
-     * У стены направление разворачивается к центру арены. Арена круглая:
-     * вписанный в mapWidth × mapHeight круг, стена — на текущем радиусе arenaRadius
-     * (арена сужается); «у стены» — ближе wallMargin к окружности.
+     * Направление к центру арены (радианы), если бот у стены; иначе null. Арена
+     * круглая: вписанный в mapWidth × mapHeight круг, стена — на текущем радиусе
+     * arenaRadius (арена сужается); «у стены» — ближе wallMargin к окружности.
      */
-    private avoidWalls(battle: BattleEntity, position: Vec2, heading: Vec2): Vec2 {
+    private wallEscape(battle: BattleEntity, position: Vec2): number | null {
         if (!battle.mapWidth || !battle.mapHeight) {
-            return heading;
+            return null;
         }
 
         const center = new Vec2(battle.mapWidth / 2, battle.mapHeight / 2);
@@ -84,13 +104,23 @@ export class BotPilot {
         const radius = battle.arenaRadius > 0 ? Math.min(battle.arenaRadius, fullRadius) : fullRadius;
         const toCenter = center.sub(position);
 
-        if (toCenter.length() < radius - this.config.wallMargin) {
-            return heading;
+        if (toCenter.length() < radius - this.config.wallMargin || toCenter.length() < 1e-9) {
+            return null;
         }
 
-        const direction = toCenter.normalize();
+        return Math.atan2(toCenter.y, toCenter.x);
+    }
 
-        return direction.isZero() ? heading : direction;
+    /** Угол from, повёрнутый к to кратчайшим путём не больше чем на step. */
+    private turnToward(from: number, to: number, step: number): number {
+        const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+        return Math.abs(diff) <= step ? to : from + Math.sign(diff) * step;
+    }
+
+    /** Случайное отклонение в ±degrees, радианы. */
+    private spread(degrees: number): number {
+        return (this.random.next() * 2 - 1) * degrees * DEG;
     }
 
     /** Касается лутбокса с оружием и решил взять. */
@@ -98,23 +128,6 @@ export class BotPilot {
         const touching = battle.weaponPickups.some(p => p.position.sub(position).length() <= p.radius + radius);
 
         return touching && this.random.next() < this.config.pickChance;
-    }
-
-    /** Заряд способности: 0 — не заряжать; иначе ±(0.5..1), знак — слот. */
-    private chargeAxis(): number {
-        if (this.random.next() >= this.config.chargeChance) {
-            return 0;
-        }
-
-        const strength = 0.5 + this.random.next() * 0.5;
-
-        return this.random.next() < 0.5 ? strength : -strength;
-    }
-
-    private randomDirection(): Vec2 {
-        const angle = this.random.next() * Math.PI * 2;
-
-        return new Vec2(Math.cos(angle), Math.sin(angle));
     }
 
     private turnInterval(): number {

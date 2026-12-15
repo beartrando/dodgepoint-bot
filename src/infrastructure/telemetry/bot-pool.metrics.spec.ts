@@ -1,6 +1,5 @@
 import BotPoolMetrics from "./bot-pool.metrics";
 import ConnectingBattleRequestConsumer from "../message/consumers/connecting-battle-request";
-import ConnectToBattleUseCase from "../../application/use-cases/battle/connect-to-battle";
 
 jest.mock("@shared/logger", () => ({
     __esModule: true,
@@ -31,34 +30,35 @@ function fakeMeter() {
     return {meter, gauges, counters};
 }
 
-/** TASK-45: свободные боты пула и пропавшие приглашения видны в метриках. */
+/** TASK-50: метрики отражают ботов по требованию. */
 describe("BotPoolMetrics", () => {
-    it("размер пула и число свободных ботов", () => {
-        const free = [true, false, true, false, false];
-        const pool = free.map((_, i) => ({isFree: () => free[i]}));
+    it("поднятые и свободные боты — как сейчас у флота", () => {
+        let size = 0, free = 0;
         const {meter, gauges} = fakeMeter();
 
-        new BotPoolMetrics(pool, meter as any);
+        new BotPoolMetrics({size: () => size, free: () => free}, meter as any);
 
-        expect(gauges.get("bot.pool.size")!()).toBe(5);
+        expect(gauges.get("bot.pool.size")!()).toBe(0);
+
+        size = 12; free = 2;
+        expect(gauges.get("bot.pool.size")!()).toBe(12);
         expect(gauges.get("bot.pool.free")!()).toBe(2);
-
-        free[1] = true;
-        expect(gauges.get("bot.pool.free")!()).toBe(3);
     });
 
-    it("приглашение: пошёл свободный бот — accepted, свободных нет — dropped", async () => {
+    it("приглашение: бот пошёл — accepted, ошибка подъёма — dropped", async () => {
         const {meter, counters} = fakeMeter();
-        const bots = [
-            {invite: jest.fn().mockResolvedValueOnce(true).mockResolvedValue(false), isFree: () => false},
-            {invite: jest.fn().mockResolvedValue(false), isFree: () => false},
-        ];
+        const fleet = {
+            invite: jest.fn()
+                .mockResolvedValueOnce(true)
+                .mockRejectedValueOnce(new Error("auth down")),
+        };
         const consumer = new ConnectingBattleRequestConsumer(
-            bots as unknown as ConnectToBattleUseCase[],
-            new BotPoolMetrics(bots, meter as any),
+            fleet,
+            new BotPoolMetrics({size: () => 0, free: () => 0}, meter as any),
         );
 
-        await consumer.execute("t", 0, [{battleId: "b1", slot: 0}, {battleId: "b1", slot: 1}]);
+        await consumer.execute("t", 0, [{battleId: "b1"}]);
+        await consumer.execute("t", 0, [{battleId: "b1"}]);
 
         expect(counters.get("bot.pool.invites")).toEqual([{result: "accepted"}, {result: "dropped"}]);
     });

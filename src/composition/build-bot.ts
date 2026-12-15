@@ -1,10 +1,11 @@
-import {BotRuntime} from "../application/application";
+import type {FleetBot} from "../application/bot/bot-fleet";
+import type {BotIdentity} from "../application/bot/bot-identity.repository";
+import BattleId from "../domain/battle/value-objects/battle-id.vo";
 import AuthService from "../infrastructure/auth/service";
 import authConfig from "../infrastructure/auth/auth.config";
 import JobService from "../infrastructure/job/service";
 import WebsocketClientService from "../infrastructure/websocket/client.service";
 import websocketClientConfig from "../infrastructure/websocket/configs/websocket-client.config";
-import SendToStreamConsumer from "../infrastructure/job/consumers/send-to-stream.consumer";
 import HttpClient from "../infrastructure/http/client";
 import WebsocketClient from "../infrastructure/websocket/websocket.client";
 import ProfileService from "../infrastructure/profile/service";
@@ -29,37 +30,38 @@ import BattleDepartureUseCase from "../application/use-cases/battle/battle-depar
 import BattleConnectMetrics from "../infrastructure/telemetry/battle-connect.metrics";
 import {MessageLogger} from "@shared/persistent-logger";
 
-/** Общее для всех ботов пула. */
+/** Общее для всех ботов. */
 export type BotShared = {
     httpService: HttpClient;
     jobService: JobService;
     messageLogger: MessageLogger;
-    /** Топик pg-boss отправки в WebSocket; у каждого бота свой (отправка идёт его соединением). */
+    /**
+     * Топик pg-boss отправки в WebSocket — общий (TASK-50): в задаче id бота,
+     * воркер отдаёт запрос соединению этого бота (BotFleet.deliver).
+     */
     websocketSendEventTopic: string;
 };
 
-/** Бот пула: свой профиль (устройство), соединение, битвы и цикл управления. */
-export type Bot = BotRuntime & {
-    slot: number;
+/** Задача отправки в WebSocket бота. */
+export type BotWebsocketJob = { botId: string; request: object };
+
+/** Бот (TASK-50): устройство из базы, свой профиль, соединение, битвы и цикл управления. */
+export type Bot = FleetBot & {
+    id: string;
     authService: AuthService;
     websocketClientService: WebsocketClientService;
     connectToBattle: ConnectToBattleUseCase;
     leaveBattle: LeaveBattleUseCase;
 };
 
-/** Топик отправки в WebSocket бота slot: у бота 0 — прежний, у остальных — с суффиксом. */
-export const websocketSendEventTopicFor = (topic: string, slot: number): string =>
-    slot === 0 ? topic : `${topic}.${slot}`;
-
-export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot {
-    const {httpService, jobService, messageLogger} = shared;
-    const websocketSendEventTopic = websocketSendEventTopicFor(shared.websocketSendEventTopic, slot);
+export function buildBot(identity: BotIdentity, shared: BotShared): Bot {
+    const {httpService, jobService, messageLogger, websocketSendEventTopic} = shared;
 
     const authService = new AuthService(
         authConfig,
         new AnonymousSignInUseCase(httpService),
         new RefreshTokensUseCase(httpService),
-        new DeviceDeviceId(deviceId),
+        new DeviceDeviceId(identity.id),
     );
     const profileService = new ProfileService(authService, new FetchProfileUseCase(httpService));
 
@@ -69,7 +71,7 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
     const connectToBattle = new ConnectToBattleUseCase(
         httpService,
         authService,
-        jobService,
+        {enqueue: (topic, request) => jobService.enqueue<BotWebsocketJob>(topic, {botId: identity.id, request})},
         websocketSendEventTopic,
         defaultConnectToBattleConfig,
         messageLogger,
@@ -122,12 +124,8 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
         mathRandomSource,
     );
 
-    const sendToStream = new SendToStreamConsumer(websocketClientService);
-
-    jobService.registerWorker(websocketSendEventTopic, sendToStream.execute.bind(sendToStream));
-
     return {
-        slot,
+        id: identity.id,
         authService,
         websocketClientService,
         connectToBattle,
@@ -143,6 +141,12 @@ export function buildBot(slot: number, deviceId: string, shared: BotShared): Bot
             pilotTicker.stop();
             await websocketClientService.stop();
             await authService.stop();
+        },
+        isFree: () => connectToBattle.isFree(),
+        invite: (battleId: BattleId) => connectToBattle.invite(battleId),
+        deliver: request => websocketClientService.send(request),
+        async profileId() {
+            return (await profileService.fetchProfile()).id.value;
         },
     };
 }

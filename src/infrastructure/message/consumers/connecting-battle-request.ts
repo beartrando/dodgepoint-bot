@@ -1,60 +1,53 @@
 import UseCaseInterface from "../interfaces/use-case.interface";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
-import ConnectToBattleUseCase from "../../../application/use-cases/battle/connect-to-battle";
 import logger from "@shared/logger";
 import type {PoolInviteObserver} from "../../telemetry/bot-pool.metrics";
 
 /**
  * Сообщение bot.connecting-request: matchmaking зовёт ботов в созданную битву
- * (DODGEPOINT-14), по одному сообщению на slot. Без slot — бот 0.
+ * (DODGEPOINT-14), по одному сообщению на бота. slot больше не нужен (TASK-50):
+ * идёт любой свободный бот, а если его нет — поднимается новый.
  */
 export type BotConnectingRequest = { battleId: string; slot?: number };
 
+/** Боты по требованию (BotFleet). */
+export interface BotInviter {
+    invite(battleId: BattleId): Promise<boolean>;
+}
+
 /**
- * Позвать в битву одного свободного бота пула: перебор начинается с slot % размер пула,
- * занятые пропускаются (TASK-2). Бот одновременно в одной битве (DODGEPOINT-39);
- * свободных нет — приглашение пропадает.
+ * Позвать в битву одного бота (TASK-50): свободный поднятый, свободный из базы или новый.
+ * Приглашение теряется только при ошибке (не поднялся бот, нет базы и т. п.).
  */
 export class ConnectingBattleRequestConsumer implements UseCaseInterface<BotConnectingRequest> {
     constructor(
-        /** Вход в битву по каждому боту пула, индекс — slot. */
-        private readonly connectToBattle: ConnectToBattleUseCase[],
+        private readonly fleet: BotInviter,
         private readonly metrics?: PoolInviteObserver,
     ) {
     }
 
     async execute(topic: string, partition: number, messages: BotConnectingRequest[]): Promise<void> {
-        // по порядку: ошибка одного сообщения логируется и не мешает остальным
-        for (const message of messages) {
-            await this.handle(message);
-        }
+        // приглашения пачки — параллельно: подъём бота (вход, WebSocket) занимает время;
+        // ошибка одного логируется и не мешает остальным
+        await Promise.all(messages.map(message => this.handle(message)));
     }
 
     private async handle(message: BotConnectingRequest): Promise<void> {
+        if (!message?.battleId) {
+            return;
+        }
+
         try {
-            if (!message?.battleId || !this.connectToBattle.length) {
-                return;
+            const accepted = await this.fleet.invite(new BattleId(message.battleId));
+
+            this.metrics?.invite(accepted);
+
+            if (!accepted) {
+                logger.warn({battleId: message.battleId}, "bot invite not accepted");
             }
-
-            const slot = Number.isInteger(message.slot) && message.slot! >= 0 ? message.slot! : 0;
-
-            const battleId = new BattleId(message.battleId);
-            const size = this.connectToBattle.length;
-
-            for (let i = 0; i < size; i++) {
-                if (await this.connectToBattle[(slot + i) % size].invite(battleId)) {
-                    this.metrics?.invite(true);
-                    return;
-                }
-            }
-
-            this.metrics?.invite(false);
-            logger.warn({battleId: battleId.value, slot}, "no free bot in pool");
         } catch (error) {
-            logger.error(`[Kafka] Failed to process message`, {
-                rawValue: message?.battleId,
-                error,
-            });
+            this.metrics?.invite(false);
+            logger.error({battleId: message.battleId, err: error}, "bot invite failed");
         }
     }
 }

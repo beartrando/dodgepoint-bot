@@ -1,7 +1,7 @@
 import {getMeter, type Meter} from "@shared/otel";
 
-/** Бот пула глазами метрик: свободен ли он для приглашения. */
-export type PoolMember = { isFree(): boolean };
+/** Боты глазами метрик (BotFleet). */
+export type PoolState = { size(): number; free(): number };
 
 /** Исход приглашения matchmaking (bot.connecting-request). */
 export interface PoolInviteObserver {
@@ -9,19 +9,19 @@ export interface PoolInviteObserver {
 }
 
 /**
- * Пул ботов (TASK-45): bot.pool.size — сколько ботов в пуле, bot.pool.free — сколько
- * из них свободно для приглашения (не входят в битву, не играют, не ждут возврата),
- * bot.pool.invites{result} — приглашения: accepted (пошёл свободный бот) или dropped
- * (свободных нет — приглашение пропало, в битве будет меньше ботов).
+ * Боты (TASK-45, TASK-50): bot.pool.size — сколько ботов поднято сейчас (в простое 0),
+ * bot.pool.free — сколько из них свободно и ждёт приглашения до idleTimeout,
+ * bot.pool.invites{result} — приглашения: accepted (бот пошёл) или dropped
+ * (ошибка: бот не поднялся — в битве будет меньше ботов).
  */
 export class BotPoolMetrics implements PoolInviteObserver {
     private readonly invites;
 
-    constructor(pool: PoolMember[], meter: Meter = getMeter()) {
-        meter.createObservableGauge("bot.pool.size", {description: "Ботов в пуле"})
-            .addCallback(result => result.observe(pool.length));
-        meter.createObservableGauge("bot.pool.free", {description: "Свободных ботов пула"})
-            .addCallback(result => result.observe(pool.filter(member => member.isFree()).length));
+    constructor(pool: PoolState, meter: Meter = getMeter()) {
+        meter.createObservableGauge("bot.pool.size", {description: "Поднятых ботов"})
+            .addCallback(result => result.observe(pool.size()));
+        meter.createObservableGauge("bot.pool.free", {description: "Свободных поднятых ботов"})
+            .addCallback(result => result.observe(pool.free()));
         this.invites = meter.createCounter("bot.pool.invites", {description: "Приглашения ботов в битвы"});
     }
 

@@ -15,6 +15,7 @@ export class DbService {
     }
 
     async stop(): Promise<void> {
+        await this.prisma.$disconnect();
     }
 
     async transaction<T>(

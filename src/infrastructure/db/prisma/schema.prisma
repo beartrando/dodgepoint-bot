@@ -8,3 +8,23 @@ datasource db {
   url       = env("DATABASE_URL")
   directUrl = env("DATABASE_DIRECT_URL")
 }
+
+/// Бот (TASK-50): своё устройство для anonymousSignIn и профиль. Ботов не держат
+/// заранее — бот поднимается на приглашение в битву и гасится, когда свободен.
+/// Занят — пока у записи живая аренда (claimed_until > now()): её держит и продлевает
+/// экземпляр бот-сервиса claimed_by; упавший экземпляр не продлевает — запись освобождается.
+model Bot {
+  /// UUID устройства (deviceId для anonymousSignIn).
+  id           String    @id
+  /// Профиль бота, известен после первого входа.
+  profileId    String?   @map("profile_id")
+  /// Экземпляр бот-сервиса, который держит бота.
+  claimedBy    String?   @map("claimed_by")
+  /// До какого момента бот занят; null или в прошлом — свободен.
+  claimedUntil DateTime? @map("claimed_until") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([claimedUntil])
+  @@map("bots")
+}

@@ -12,13 +12,19 @@ const env = (name: string, fallback: number): number => {
 export const botPilotConfig = {
     /** Как часто бот отправляет намерение. Должно быть не больше срока намерения на сервере (0,1 с). */
     intentInterval: env("BOT_INTENT_INTERVAL", 0.1),
-    /** Направление движения меняется раз в [turnIntervalMin, turnIntervalMax]. */
-    turnIntervalMin: env("BOT_TURN_INTERVAL_MIN", 1),
-    turnIntervalMax: env("BOT_TURN_INTERVAL_MAX", 3),
-    /** Ближе этого расстояния к стене бот разворачивается к центру арены. */
-    wallMargin: env("BOT_WALL_MARGIN", 150),
-    /** Вероятность, что на очередном развороте бот заряжает способность правым стиком. */
-    chargeChance: env("BOT_CHARGE_CHANCE", 0.5),
+    /** Новый курс — раз в [turnIntervalMin, turnIntervalMax] (TASK-54: с инерцией реже и плавнее). */
+    turnIntervalMin: env("BOT_TURN_INTERVAL_MIN", 3),
+    turnIntervalMax: env("BOT_TURN_INTERVAL_MAX", 7),
+    /** Новый курс отклоняется от текущего не больше чем на ± столько градусов. */
+    wanderAngle: env("BOT_WANDER_ANGLE", 100),
+    /** Стик поворачивается к новому курсу не быстрее, градусов в секунду. */
+    turnRate: env("BOT_TURN_RATE", 45),
+    /** Газ (отклонение левого стика) на курсе — от throttleMin до 1. */
+    throttleMin: env("BOT_THROTTLE_MIN", 0.6),
+    /** Ближе этого расстояния к стене бот уходит к центру арены (тормозной путь при 3 с — около 100). */
+    wallMargin: env("BOT_WALL_MARGIN", 250),
+    /** Разброс курса к центру у стены, ± градусов. */
+    wallSpread: env("BOT_WALL_SPREAD", 30),
     /** Вероятность на каждом намерении, что бот, касаясь лутбокса с оружием, берёт его (DODGEPOINT-38). */
     pickChance: env("BOT_PICK_CHANCE", 0.3),
     /** Максимальный поворот выстрела, доля от предельного угла: |aim.x| ≤ aimMax. */

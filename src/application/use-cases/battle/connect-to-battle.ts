@@ -1,5 +1,4 @@
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
-import JobService from "../../../infrastructure/job/service";
 import HttpClient from "../../../infrastructure/http/client";
 import AuthService from "../../../infrastructure/auth/service";
 import bearerHeaders from "../../../infrastructure/auth/helpers/bearer-headers";
@@ -9,6 +8,9 @@ import {type MessageLogger} from "@shared/persistent-logger";
 import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/stream-constants";
 import logger from "@shared/logger";
 import type {BattleConnectObserver, ConnectGiveUpReason} from "../../../infrastructure/telemetry/battle-connect.metrics";
+
+/** Постановка задачи pg-boss (отправка запроса в WebSocket бота). */
+export type JobEnqueuer = { enqueue(topic: string, data: object): Promise<unknown> };
 
 /** Отложенный запуск: в проде — setTimeout, в тестах — ручной. */
 export type ConnectScheduler = (callback: () => void, delayMs: number) => void;
@@ -99,7 +101,7 @@ export class ConnectToBattleUseCase {
     constructor(
         private readonly httpClient: HttpClient,
         private readonly authService: AuthService,
-        private readonly jobService: JobService,
+        private readonly jobService: JobEnqueuer,
         private readonly websocketSendEventTopic: string,
         private readonly config: ConnectToBattleConfig = defaultConnectToBattleConfig,
         private readonly messageLogger?: MessageLogger,

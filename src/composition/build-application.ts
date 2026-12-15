@@ -17,12 +17,16 @@ import messageConsumersConfig from "../infrastructure/message/configs/consumers.
 import jobConsumersConfig from "../infrastructure/job/configs/job.consumers.config";
 import HttpClient from "../infrastructure/http/client";
 import httpClientConfig from "../infrastructure/http/configs/http.client.config";
-import domainBattleConfig from "../domain/device/config/config";
+import fleetConfig from "../infrastructure/bot/fleet.config";
+import FleetReaper from "../infrastructure/bot/fleet-reaper";
+import BotFleet from "../application/bot/bot-fleet";
+import DbService from "../infrastructure/db/service";
+import PrismaBotIdentityRepository from "../infrastructure/db/repositories/prisma-bot-identity.repository";
 import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers/connecting-battle-request";
 import {ElasticService, MessageLogger} from "@shared/persistent-logger";
 import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
 import persistentLoggerMessagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
-import buildBot from "./build-bot";
+import buildBot, {Bot, BotWebsocketJob} from "./build-bot";
 import BotPoolMetrics from "../infrastructure/telemetry/bot-pool.metrics";
 
 
@@ -48,21 +52,45 @@ function buildApplication() {
         messageConfig,
     );
 
-    // Пул ботов (DODGEPOINT-14): у каждого свой профиль, WebSocket и битвы
-    const bots = Array.from({length: domainBattleConfig.poolSize}, (_, slot) => buildBot(
-        slot,
-        domainBattleConfig.deviceIdFor(slot),
-        {
-            httpService,
-            jobService,
-            messageLogger,
-            websocketSendEventTopic: jobConsumersConfig.websocketSendEvent,
+    const dbService = new DbService();
+
+    // Боты по требованию (TASK-50): бот поднимается на приглашение, устройство — из базы
+    const live = new Map<string, Bot>();
+    const fleet = new BotFleet(
+        new PrismaBotIdentityRepository(dbService.client),
+        identity => {
+            const bot = buildBot(identity, {
+                httpService,
+                jobService,
+                messageLogger,
+                websocketSendEventTopic: jobConsumersConfig.websocketSendEvent,
+            });
+
+            return {
+                ...bot,
+                start: async () => {
+                    live.set(bot.id, bot);
+                    await bot.start();
+                },
+                stop: async () => {
+                    live.delete(bot.id);
+                    await bot.stop();
+                },
+            };
         },
-    ));
+        fleetConfig,
+    );
+    const reaper = new FleetReaper(fleet, fleetConfig.reapInterval);
+
+    // Отправка в WebSocket: общий топик, запрос уходит соединению своего бота
+    jobService.registerWorker(
+        jobConsumersConfig.websocketSendEvent,
+        (job: BotWebsocketJob) => fleet.deliver(job.botId, job.request),
+    );
 
     const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(
-        bots.map(bot => bot.connectToBattle),
-        new BotPoolMetrics(bots.map(bot => bot.connectToBattle)),
+        fleet,
+        new BotPoolMetrics(fleet),
     );
 
     messageService.addConsumer(
@@ -71,10 +99,10 @@ function buildApplication() {
     );
 
     const healthUseCase = new HealthUseCase(
-        bots.map(bot => bot.authService),
+        () => [...live.values()].map(bot => bot.authService),
         jobService,
         messageService,
-        bots.map(bot => bot.websocketClientService),
+        () => [...live.values()].map(bot => bot.websocketClientService),
     );
 
     const healthHandler = new HealthHandler(
@@ -90,7 +118,14 @@ function buildApplication() {
     );
 
     return new Application(
-        bots,
+        {
+            start: async () => reaper.start(),
+            stop: async () => {
+                reaper.stop();
+                await fleet.stop();
+            },
+        },
+        dbService,
         grpcService,
         jobService,
         messageService,
