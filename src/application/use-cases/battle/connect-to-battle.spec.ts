@@ -6,7 +6,7 @@ import JobService from "../../../infrastructure/job/service";
 import * as battleProto from "../../../contracts/proto/battle";
 
 const B1 = new BattleId("b1");
-const CONFIG: ConnectToBattleConfig = {retryInterval: 1, maxStartRejections: 3, maxQueuePolls: 2, maxInits: 1, maxStartBackoff: 4, goneTtl: 60};
+const CONFIG: ConnectToBattleConfig = {retryInterval: 1, maxStartRejections: 3, maxQueuePolls: 2, maxInits: 1, maxStartBackoff: 4, goneTtl: 60, attemptStaleAfter: 30};
 
 const props = (status: battleProto.BattleStatus, id = "b1", map?: object) => ({properties: {id, status, map}});
 
@@ -275,5 +275,41 @@ describe("ConnectToBattleUseCase: битвы нет в matchmaking и отказ
 
         expect(delays).toEqual([1000, 2000, 4000, 4000, 4000]);
         expect(starts()).toBe(6);
+    });
+});
+
+describe("ConnectToBattleUseCase: зависшая попытка входа (TASK-50)", () => {
+    it("на BattleStart нет ответа дольше attemptStaleAfter — попытка брошена, бот снова свободен", async () => {
+        let now = 0;
+        const {useCase, starts, metrics} = build([props(battleProto.BattleStatus.STARTED)], () => false, () => now);
+
+        expect(await useCase.invite(B1)).toBe(true);
+        await new Promise(resolve => setImmediate(resolve));
+        expect(starts()).toBe(1);
+
+        now = 29_999;
+        expect(useCase.isFree()).toBe(false);
+
+        now = 30_000;
+        expect(useCase.isFree()).toBe(true);
+        expect(metrics.gaveUp).toHaveBeenCalledWith("stalled");
+
+        // Опоздавший ответ по брошенной попытке ничего не меняет.
+        await useCase.startResult("b1", true);
+        expect(useCase.isFree()).toBe(true);
+    });
+
+    it("попытка, которая движется (повторы start), не считается зависшей", async () => {
+        let now = 0;
+        const {useCase, run, metrics} = build([props(battleProto.BattleStatus.STARTED)], () => false, () => now);
+
+        await useCase.execute(B1);
+        now = 20_000;
+        await useCase.startResult("b1", false);
+        now = 45_000;
+        await run();
+
+        expect(useCase.isFree()).toBe(false);
+        expect(metrics.gaveUp).not.toHaveBeenCalled();
     });
 });

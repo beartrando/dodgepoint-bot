@@ -10,7 +10,8 @@ export type ConnectGiveUpReason =
     | "other_battle" // matchmaking поставил в другую битву
     | "queue_timeout" // битва так и не сформировалась
     | "start_rejected" // engine не принял бота
-    | "battle_over"; // битва уже завершена
+    | "battle_over" // битва уже завершена
+    | "stalled"; // попытка входа зависла: ответа на шаг нет дольше attemptStaleAfter (TASK-50)
 
 export interface BattleConnectObserver {
     invited(): void;

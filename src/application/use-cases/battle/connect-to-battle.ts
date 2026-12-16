@@ -59,6 +59,12 @@ export type ConnectToBattleConfig = {
     maxStartBackoff: number;
     /** Сколько секунд помнить битву, которой нет в matchmaking (TASK-36). */
     goneTtl: number;
+    /**
+     * Через сколько секунд без движения попытка входа считается зависшей и бросается
+     * (TASK-50): например, на BattleStart не пришёл ответ. Иначе бот вечно «входит»,
+     * не свободен и держит аренду в базе.
+     */
+    attemptStaleAfter: number;
 };
 
 export const defaultConnectToBattleConfig: ConnectToBattleConfig = {
@@ -68,9 +74,13 @@ export const defaultConnectToBattleConfig: ConnectToBattleConfig = {
     maxInits: 5,
     maxStartBackoff: 4,
     goneTtl: 3600,
+    attemptStaleAfter: 30,
 };
 
-type ConnectAttempt = { queuePolls: number; rejections: number; inits: number; startedAt: number; startsRejected: number };
+/** touchedAt — последний шаг попытки, мс (TASK-50). */
+type ConnectAttempt = {
+    queuePolls: number; rejections: number; inits: number; startedAt: number; startsRejected: number; touchedAt: number;
+};
 
 /**
  * Вход бота в битву тем же путём, что у клиента:
@@ -115,6 +125,8 @@ export class ConnectToBattleUseCase {
 
     /** Свободен (DODGEPOINT-39): не входит в битву, не играет и не ждёт возврата. */
     isFree(): boolean {
+        this.dropStalled();
+
         return this.attempts.size === 0
             && !this.isPlaying()
             && this.now() - this.joinedAt >= ConnectToBattleUseCase.JOIN_GRACE_MS;
@@ -161,9 +173,10 @@ export class ConnectToBattleUseCase {
         }
 
         const attempt = this.attempts.get(id) ?? {
-            queuePolls: 0, rejections: 0, inits: 0, startedAt: this.now(), startsRejected: 0,
+            queuePolls: 0, rejections: 0, inits: 0, startedAt: this.now(), startsRejected: 0, touchedAt: this.now(),
         };
 
+        attempt.touchedAt = this.now();
         this.attempts.set(id, attempt);
 
         let properties: BattlePropertiesJson | undefined;
@@ -239,6 +252,7 @@ export class ConnectToBattleUseCase {
             return;
         }
 
+        attempt.touchedAt = this.now();
         attempt.startsRejected++;
         this.metrics?.startRejected();
 
@@ -288,9 +302,13 @@ export class ConnectToBattleUseCase {
     }
 
     private async start(battleId: string): Promise<void> {
-        if (!this.attempts.has(battleId)) {
+        const attempt = this.attempts.get(battleId);
+
+        if (!attempt) {
             return;
         }
+
+        attempt.touchedAt = this.now();
 
         const request = streamingProto.BattleRequest.create({start: {battleId}});
 
@@ -322,6 +340,17 @@ export class ConnectToBattleUseCase {
     private rememberMap(battleId: string, properties: BattlePropertiesJson): void {
         if (properties.map?.width && properties.map?.height) {
             this.maps.set(battleId, {width: properties.map.width, height: properties.map.height});
+        }
+    }
+
+    /** Бросить попытки без движения дольше attemptStaleAfter (TASK-50). */
+    private dropStalled(): void {
+        const limit = (this.config.attemptStaleAfter ?? defaultConnectToBattleConfig.attemptStaleAfter) * 1000;
+
+        for (const [battleId, attempt] of [...this.attempts]) {
+            if (this.now() - attempt.touchedAt >= limit) {
+                this.giveUp(battleId, "stalled");
+            }
         }
     }
 
