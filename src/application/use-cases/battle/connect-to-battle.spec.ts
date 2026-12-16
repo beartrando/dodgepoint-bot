@@ -277,4 +277,3 @@ describe("ConnectToBattleUseCase: битвы нет в matchmaking и отказ
         expect(starts()).toBe(6);
     });
 });
-
