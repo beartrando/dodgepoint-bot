@@ -9,8 +9,8 @@ import {WS_BATTLE_HANDLER} from "../../../infrastructure/persistent-logger/strea
 import logger from "@shared/logger";
 import type {BattleConnectObserver, ConnectGiveUpReason} from "../../../infrastructure/telemetry/battle-connect.metrics";
 
-/** Постановка задачи pg-boss (отправка запроса в WebSocket бота). */
-export type JobEnqueuer = { enqueue(topic: string, data: object): Promise<unknown> };
+/** Отправка запроса в WebSocket бота (TASK-84: напрямую, без очереди). */
+export type BattleRequestSender = (request: streamingProto.BattleRequest) => Promise<void>;
 
 /** Отложенный запуск: в проде — setTimeout, в тестах — ручной. */
 export type ConnectScheduler = (callback: () => void, delayMs: number) => void;
@@ -111,8 +111,7 @@ export class ConnectToBattleUseCase {
     constructor(
         private readonly httpClient: HttpClient,
         private readonly authService: AuthService,
-        private readonly jobService: JobEnqueuer,
-        private readonly websocketSendEventTopic: string,
+        private readonly send: BattleRequestSender,
         private readonly config: ConnectToBattleConfig = defaultConnectToBattleConfig,
         private readonly messageLogger?: MessageLogger,
         private readonly schedule: ConnectScheduler = defaultScheduler,
@@ -144,6 +143,11 @@ export class ConnectToBattleUseCase {
         this.metrics?.invited();
         void this.execute(battleId);
         return true;
+    }
+
+    /** Вход в битву уже идёт (TASK-84): второй возврат не нужен. */
+    isJoining(battleId: string): boolean {
+        return this.attempts.has(battleId);
     }
 
     /**
@@ -310,13 +314,20 @@ export class ConnectToBattleUseCase {
 
         attempt.touchedAt = this.now();
 
-        const request = streamingProto.BattleRequest.create({start: {battleId}});
+        const request = streamingProto.BattleRequest.create({
+            start: {battleId, type: battleProto.ParticipantType.PARTICIPANT_TYPE_BOT},
+        });
 
         void this.messageLogger?.logOut(WS_BATTLE_HANDLER, request);
 
         this.metrics?.startSent();
 
-        await this.jobService.enqueue(this.websocketSendEventTopic, request);
+        try {
+            await this.send(request);
+        } catch (err) {
+            // Соединения нет — ответа не будет: попытка бросится по attemptStaleAfter.
+            logger.warn({err, battleId}, "bot battle start not sent");
+        }
     }
 
     /** Карта из свойств битвы (battle/getProperties). */

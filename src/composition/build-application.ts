@@ -14,7 +14,6 @@ import LivezUseCase from "../application/use-cases/health/livez";
 import ReadyzUseCase from "../application/use-cases/health/readyz";
 import HealthHandler from "../infrastructure/grpc/handlers/health.handler";
 import messageConsumersConfig from "../infrastructure/message/configs/consumers.config";
-import jobConsumersConfig from "../infrastructure/job/configs/job.consumers.config";
 import HttpClient from "../infrastructure/http/client";
 import httpClientConfig from "../infrastructure/http/configs/http.client.config";
 import fleetConfig from "../infrastructure/bot/fleet.config";
@@ -26,7 +25,7 @@ import ConnectingBattleRequestConsumer from "../infrastructure/message/consumers
 import {ElasticService, MessageLogger} from "@shared/persistent-logger";
 import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
 import persistentLoggerMessagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
-import buildBot, {Bot, BotWebsocketJob} from "./build-bot";
+import buildBot, {Bot} from "./build-bot";
 import BotPoolMetrics from "../infrastructure/telemetry/bot-pool.metrics";
 
 
@@ -61,9 +60,7 @@ function buildApplication() {
         identity => {
             const bot = buildBot(identity, {
                 httpService,
-                jobService,
                 messageLogger,
-                websocketSendEventTopic: jobConsumersConfig.websocketSendEvent,
             });
 
             return {
@@ -82,11 +79,6 @@ function buildApplication() {
     );
     const reaper = new FleetReaper(fleet, fleetConfig.reapInterval);
 
-    // Отправка в WebSocket: общий топик, запрос уходит соединению своего бота
-    jobService.registerWorker(
-        jobConsumersConfig.websocketSendEvent,
-        (job: BotWebsocketJob) => fleet.deliver(job.botId, job.request),
-    );
 
     const connectingBattleRequestConsumer = new ConnectingBattleRequestConsumer(
         fleet,

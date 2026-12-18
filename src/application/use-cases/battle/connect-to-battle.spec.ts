@@ -2,7 +2,6 @@ import ConnectToBattleUseCase, {ConnectToBattleConfig} from "./connect-to-battle
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import HttpClient from "../../../infrastructure/http/client";
 import AuthService from "../../../infrastructure/auth/service";
-import JobService from "../../../infrastructure/job/service";
 import * as battleProto from "../../../contracts/proto/battle";
 
 const B1 = new BattleId("b1");
@@ -17,7 +16,7 @@ function build(initResponses: object[], playing = () => false, now = () => 0, co
         post: jest.fn(async (uri: string) => (uri === "battle/init" ? initResponses.shift() : {})),
         get: jest.fn().mockResolvedValue(props(battleProto.BattleStatus.STARTED, "b1", {width: 2000, height: 1500})),
     };
-    const enqueue = jest.fn().mockResolvedValue(1);
+    const send = jest.fn().mockResolvedValue(undefined);
     const auth = {ensureAuthenticated: jest.fn().mockResolvedValue(undefined), accessToken: {value: "t"}};
 
     const metrics = {invited: jest.fn(), startSent: jest.fn(), startRejected: jest.fn(), joined: jest.fn(), gaveUp: jest.fn()};
@@ -25,8 +24,7 @@ function build(initResponses: object[], playing = () => false, now = () => 0, co
     const useCase = new ConnectToBattleUseCase(
         http as unknown as HttpClient,
         auth as unknown as AuthService,
-        {enqueue} as unknown as JobService,
-        "ws.send",
+        send,
         config,
         undefined,
         (callback, delayMs) => {
@@ -45,11 +43,11 @@ function build(initResponses: object[], playing = () => false, now = () => 0, co
         await new Promise(resolve => setImmediate(resolve));
     };
 
-    const starts = () => enqueue.mock.calls.filter(([, r]) => r.start).length;
+    const starts = () => send.mock.calls.filter(([r]) => r.start).length;
     const inits = () => http.post.mock.calls.filter(([uri]) => uri === "battle/init").length;
     const leaves = () => http.post.mock.calls.filter(([uri]) => uri === "battle/leave").map(([, o]) => o.body.battleId);
 
-    return {useCase, scheduled, delays, http, run, starts, inits, leaves, enqueue, metrics};
+    return {useCase, scheduled, delays, http, run, starts, inits, leaves, send, metrics};
 }
 
 describe("ConnectToBattleUseCase: бот пула только в одной битве (DODGEPOINT-39)", () => {
@@ -147,7 +145,7 @@ describe("ConnectToBattleUseCase", () => {
 
     it("TASK-17: engine не принимает бота — число start ограничено, причина видна в метрике", async () => {
         const matched = () => props(battleProto.BattleStatus.MATCHED);
-        const {useCase, run, scheduled, enqueue, metrics} = build([matched(), matched(), matched()]);
+        const {useCase, run, scheduled, send, metrics} = build([matched(), matched(), matched()]);
 
         await useCase.invite(B1);
         await new Promise(resolve => setImmediate(resolve));
@@ -157,7 +155,7 @@ describe("ConnectToBattleUseCase", () => {
             await run();
         }
 
-        expect(enqueue).toHaveBeenCalledTimes(CONFIG.maxStartRejections * (CONFIG.maxInits + 1));
+        expect(send).toHaveBeenCalledTimes(CONFIG.maxStartRejections * (CONFIG.maxInits + 1));
         expect(scheduled).toHaveLength(0);
         expect(metrics.gaveUp.mock.calls).toEqual([["start_rejected"]]);
         expect(metrics.startRejected).toHaveBeenCalledTimes(6);
@@ -311,5 +309,28 @@ describe("ConnectToBattleUseCase: зависшая попытка входа (TA
 
         expect(useCase.isFree()).toBe(false);
         expect(metrics.gaveUp).not.toHaveBeenCalled();
+    });
+});
+
+describe("ConnectToBattleUseCase: BattleStart без очереди (TASK-84)", () => {
+    it("start уходит в WebSocket сразу; пока вход идёт — isJoining", async () => {
+        const {useCase, send} = build([props(battleProto.BattleStatus.STARTED)]);
+
+        await useCase.execute(B1);
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0][0].start).toEqual({battleId: "b1", type: battleProto.ParticipantType.PARTICIPANT_TYPE_BOT});
+        expect(useCase.isJoining("b1")).toBe(true);
+
+        await useCase.startResult("b1", true);
+        expect(useCase.isJoining("b1")).toBe(false);
+    });
+
+    it("соединения нет — ошибка отправки не роняет вход, попытка остаётся до stalled", async () => {
+        const {useCase, send} = build([props(battleProto.BattleStatus.STARTED)]);
+        send.mockRejectedValueOnce(new Error("WebSocket is not connected"));
+
+        await expect(useCase.execute(B1)).resolves.toBeUndefined();
+        expect(useCase.isJoining("b1")).toBe(true);
     });
 });

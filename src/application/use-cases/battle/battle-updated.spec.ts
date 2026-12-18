@@ -36,7 +36,7 @@ describe("BattleUpdatedUseCase", () => {
 
     beforeEach(() => {
         scheduled = [];
-        connect = {execute: jest.fn(), forget: jest.fn(), ensureMap: jest.fn(), isGone: jest.fn().mockReturnValue(false)} as unknown as jest.Mocked<ConnectToBattleUseCase>;
+        connect = {execute: jest.fn(), forget: jest.fn(), ensureMap: jest.fn(), isGone: jest.fn().mockReturnValue(false), isJoining: jest.fn().mockReturnValue(false)} as unknown as jest.Mocked<ConnectToBattleUseCase>;
         registry = new BotBattlesRegistry();
         useCase = new BattleUpdatedUseCase(
             {fetchProfile: jest.fn().mockResolvedValue({id: ME})} as unknown as ProfileService,
@@ -60,6 +60,19 @@ describe("BattleUpdatedUseCase", () => {
         expect(registry.participates(BATTLE_ID.value)).toBe(false);
         expect(registry.isBusy()).toBe(false);
         expect(connect.forget).toHaveBeenCalledWith(BATTLE_ID.value);
+    });
+
+    it("TASK-84: пока вход после выбывания идёт, новые снимки второй возврат не планируют", async () => {
+        await useCase.execute(snapshot(ParticipantStateEnum.Eliminated));
+        scheduled[0].callback();
+        expect(connect.execute).toHaveBeenCalledTimes(1);
+
+        connect.isJoining.mockReturnValue(true);
+        await useCase.execute(snapshot(ParticipantStateEnum.Eliminated));
+        await useCase.execute(snapshot(ParticipantStateEnum.Eliminated));
+
+        expect(scheduled).toHaveLength(1);
+        expect(connect.isJoining).toHaveBeenCalledWith(BATTLE_ID.value);
     });
 
     it("не возвращается, пока бот активен", async () => {

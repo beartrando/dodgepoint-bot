@@ -14,9 +14,6 @@ export interface FleetBot {
     /** Приглашение в битву; true — пошёл. */
     invite(battleId: BattleId): Promise<boolean>;
 
-    /** Отправить запрос в свой WebSocket (задача pg-boss). */
-    deliver(request: object): Promise<void>;
-
     /** Профиль бота (после входа). */
     profileId(): Promise<string | null>;
 }
@@ -98,18 +95,6 @@ export class BotFleet {
         } finally {
             entry.starting = false;
         }
-    }
-
-    /** Запрос в WebSocket бота; бот уже погашен — запрос не нужен. */
-    async deliver(botId: string, request: object): Promise<void> {
-        const entry = this.live.get(botId);
-
-        if (!entry) {
-            logger.info({botId}, "bot is gone, websocket request dropped");
-            return;
-        }
-
-        await entry.bot.deliver(request);
     }
 
     /**

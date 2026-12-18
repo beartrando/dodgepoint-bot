@@ -16,7 +16,6 @@ class FakeBot implements FleetBot {
     started = false;
     stopped = false;
     battles: string[] = [];
-    delivered: object[] = [];
 
     constructor(readonly identity: BotIdentity, private readonly failStart = false) {
     }
@@ -44,10 +43,6 @@ class FakeBot implements FleetBot {
 
         this.battles.push(battleId.value);
         return true;
-    }
-
-    async deliver(request: object): Promise<void> {
-        this.delivered.push(request);
     }
 
     async profileId(): Promise<string | null> {
@@ -221,18 +216,6 @@ describe("BotFleet: боты по требованию (TASK-50)", () => {
 
         expect(subject.size()).toBe(0);
         expect(repository.claimed()).toEqual([]);
-    });
-
-    it("запрос в WebSocket уходит своему боту; погашенному — отбрасывается", async () => {
-        const subject = fleet();
-        await subject.invite(battle("b1"));
-        const id = bots[0].identity.id;
-
-        await subject.deliver(id, {start: {battleId: "b1"}});
-        expect(bots[0].delivered).toEqual([{start: {battleId: "b1"}}]);
-
-        await subject.stop();
-        await expect(subject.deliver(id, {start: {battleId: "b1"}})).resolves.toBeUndefined();
     });
 
     it("bot.connecting-request: пачка из 10 сообщений сажает 10 ботов", async () => {

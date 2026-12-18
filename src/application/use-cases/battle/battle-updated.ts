@@ -77,6 +77,12 @@ export class BattleUpdatedUseCase implements BattleUpdtedUseCaseInterface {
     private scheduleRejoin(battle: BattleEntity): void {
         const battleId = battle.id;
 
+        // Попытка входа ещё идёт (TASK-84): снимки с выбывшим ботом приходят, пока
+        // BattleStart не принят, — второй вход удвоил бы запросы.
+        if (this.connectToBattle.isJoining(battleId.value)) {
+            return;
+        }
+
         if (!this.registry.markRejoinScheduled(battleId.value)) {
             return;
         }

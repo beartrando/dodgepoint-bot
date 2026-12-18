@@ -3,7 +3,6 @@ import type {BotIdentity} from "../application/bot/bot-identity.repository";
 import BattleId from "../domain/battle/value-objects/battle-id.vo";
 import AuthService from "../infrastructure/auth/service";
 import authConfig from "../infrastructure/auth/auth.config";
-import JobService from "../infrastructure/job/service";
 import WebsocketClientService from "../infrastructure/websocket/client.service";
 import websocketClientConfig from "../infrastructure/websocket/configs/websocket-client.config";
 import HttpClient from "../infrastructure/http/client";
@@ -33,17 +32,8 @@ import {MessageLogger} from "@shared/persistent-logger";
 /** Общее для всех ботов. */
 export type BotShared = {
     httpService: HttpClient;
-    jobService: JobService;
     messageLogger: MessageLogger;
-    /**
-     * Топик pg-boss отправки в WebSocket — общий (TASK-50): в задаче id бота,
-     * воркер отдаёт запрос соединению этого бота (BotFleet.deliver).
-     */
-    websocketSendEventTopic: string;
 };
-
-/** Задача отправки в WebSocket бота. */
-export type BotWebsocketJob = { botId: string; request: object };
 
 /** Бот (TASK-50): устройство из базы, свой профиль, соединение, битвы и цикл управления. */
 export type Bot = FleetBot & {
@@ -55,7 +45,7 @@ export type Bot = FleetBot & {
 };
 
 export function buildBot(identity: BotIdentity, shared: BotShared): Bot {
-    const {httpService, jobService, messageLogger, websocketSendEventTopic} = shared;
+    const {httpService, messageLogger} = shared;
 
     const authService = new AuthService(
         authConfig,
@@ -68,11 +58,12 @@ export function buildBot(identity: BotIdentity, shared: BotShared): Bot {
     const registry = new BotBattlesRegistry(botPilotConfig.battleStaleAfter);
     const pilot = new BotPilot(mathRandomSource, botPilotConfig);
 
-    const connectToBattle = new ConnectToBattleUseCase(
+    const connectToBattle: ConnectToBattleUseCase = new ConnectToBattleUseCase(
         httpService,
         authService,
-        {enqueue: (topic, request) => jobService.enqueue<BotWebsocketJob>(topic, {botId: identity.id, request})},
-        websocketSendEventTopic,
+        // BattleStart — прямо в свой WebSocket, как move (TASK-84): через общую очередь
+        // pg-boss он ждал 30–70 с, и бот бросал вход по stalled.
+        (request): Promise<void> => websocketClientService.send(request),
         defaultConnectToBattleConfig,
         messageLogger,
         undefined,
@@ -99,7 +90,7 @@ export function buildBot(identity: BotIdentity, shared: BotShared): Bot {
     const metrics = new ClientNetworkMetrics();
     const battleHandler = new BattleHandler(battleUpdated, connectToBattle, messageLogger, metrics);
 
-    const websocketClientService = new WebsocketClientService(new WebsocketClient(
+    const websocketClientService: WebsocketClientService = new WebsocketClientService(new WebsocketClient(
         authService,
         profileService,
         websocketClientConfig,
@@ -144,7 +135,6 @@ export function buildBot(identity: BotIdentity, shared: BotShared): Bot {
         },
         isFree: () => connectToBattle.isFree(),
         invite: (battleId: BattleId) => connectToBattle.invite(battleId),
-        deliver: request => websocketClientService.send(request),
         async profileId() {
             return (await profileService.fetchProfile()).id.value;
         },
